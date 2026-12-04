@@ -1,0 +1,164 @@
+[
+  {
+    "yardId": "PAT-MOK",
+    "yardName": "MOKRA",
+    "signalLabel": "1E",
+    "signalId": "S-101"
+  },
+  {
+    "yardId": "PAT-MOK",
+    "yardName": "MOKRA",
+    "signalLabel": "1D",
+    "signalId": "S-102"
+  },
+  {
+    "yardId": "PAT-GPT",
+    "yardName": "GAE PETER TOWN",
+    "signalLabel": "1E",
+    "signalId": "S-103"
+  },
+  {
+    "yardId": "PAT-GPT",
+    "yardName": "GAE PETER TOWN",
+    "signalLabel": "2E",
+    "signalId": "S-104"
+  },
+  {
+    "yardId": "PAT-GPT",
+    "yardName": "GAE PETER TOWN",
+    "signalLabel": "1D",
+    "signalId": "S-105"
+  },
+  {
+    "yardId": "PAT-BLE",
+    "yardName": "BLEZI",
+    "signalLabel": "1E",
+    "signalId": "S-106"
+  },
+  {
+    "yardId": "PAT-BLE",
+    "yardName": "BLEZI",
+    "signalLabel": "2E",
+    "signalId": "S-107"
+  },
+  {
+    "yardId": "PAT-BLE",
+    "yardName": "BLEZI",
+    "signalLabel": "1D",
+    "signalId": "S-108"
+  },
+  {
+    "yardId": "PAT-BLE",
+    "yardName": "BLEZI",
+    "signalLabel": "3E",
+    "signalId": "S-109"
+  },
+  {
+    "yardId": "PAT-GRE",
+    "yardName": "GREBO",
+    "signalLabel": "1E",
+    "signalId": "S-110"
+  },
+  {
+    "yardId": "PAT-GRE",
+    "yardName": "GREBO",
+    "signalLabel": "2E",
+    "signalId": "S-111"
+  },
+  {
+    "yardId": "PAT-GRE",
+    "yardName": "GREBO",
+    "signalLabel": "1D",
+    "signalId": "S-112"
+  },
+  {
+    "yardId": "PAT-BAK",
+    "yardName": "BAKHON",
+    "signalLabel": "1E",
+    "signalId": "S-113"
+  },
+  {
+    "yardId": "PAT-BAK",
+    "yardName": "BAKHON",
+    "signalLabel": "1D",
+    "signalId": "S-114"
+  },
+  {
+    "yardId": "PAT-BAK",
+    "yardName": "BAKHON",
+    "signalLabel": "2E",
+    "signalId": "S-115"
+  },
+  {
+    "yardId": "PAT-GRH",
+    "yardName": "GREEN HILL",
+    "signalLabel": "1D",
+    "signalId": "S-116"
+  },
+  {
+    "yardId": "PAT-YIL",
+    "yardName": "YILA",
+    "signalLabel": "1E",
+    "signalId": "S-117"
+  },
+  {
+    "yardId": "PAT-YIL",
+    "yardName": "YILA",
+    "signalLabel": "1D",
+    "signalId": "S-118"
+  },
+  {
+    "yardId": "PAT-YIL",
+    "yardName": "YILA",
+    "signalLabel": "2E",
+    "signalId": "S-119"
+  },
+  {
+    "yardId": "PAT-TRO",
+    "yardName": "TROPOI",
+    "signalLabel": "1E",
+    "signalId": "S-120"
+  },
+  {
+    "yardId": "PAT-TRO",
+    "yardName": "TROPOI",
+    "signalLabel": "2E",
+    "signalId": "S-121"
+  },
+  {
+    "yardId": "PAT-TRO",
+    "yardName": "TROPOI",
+    "signalLabel": "1D",
+    "signalId": "S-122"
+  },
+  {
+    "yardId": "PAT-TRO",
+    "yardName": "TROPOI",
+    "signalLabel": "3E",
+    "signalId": "S-123"
+  },
+  {
+    "yardId": "PAT-KIT",
+    "yardName": "KITOMA",
+    "signalLabel": "1E",
+    "signalId": "S-124"
+  },
+  {
+    "yardId": "PAT-KIT",
+    "yardName": "KITOMA",
+    "signalLabel": "1D",
+    "signalId": "S-125"
+  },
+  {
+    "yardId": "PAT-SAN",
+    "yardName": "SANNIQUELLE",
+    "signalLabel": "1E",
+    "signalId": "S-126"
+  },
+  {
+    "yardId": "PAT-SAN",
+    "yardName": "SANNIQUELLE",
+    "signalLabel": "1D",
+    "signalId": "S-127"
+  }
+]

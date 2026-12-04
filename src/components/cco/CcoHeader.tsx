@@ -1,9 +1,11 @@
 import { Link } from "@tanstack/react-router";
 import { Radio, ServerCog, Database, Cpu, TrainFront } from "lucide-react";
 import { formatClock, formatDate } from "@/lib/cco/geometry";
-import type { AccessLevel, Alarm, Connectivity, SelectedObject } from "@/lib/cco/types";
+import type { AccessLevel, Alarm, Connectivity, SelectedObject, Signal } from "@/lib/cco/types";
 import { useHydrated } from "@/hooks/useCco";
 import { AlertsDialog } from "./AlertsDialog";
+import { EquipmentDialog } from "./EquipmentDialog";
+import { useTelemetry } from "@/hooks/useTelemetry";
 
 const statusColor: Record<string, string> = {
   ONLINE: "var(--state-clear)",
@@ -23,6 +25,7 @@ export function CcoHeader({
   criticalAlarms,
   alarms,
   onSelectAlert,
+  signals,
 }: {
   connectivity: Connectivity;
   clock: number;
@@ -32,8 +35,10 @@ export function CcoHeader({
   criticalAlarms: number;
   alarms: Alarm[];
   onSelectAlert: (selection: SelectedObject) => void;
+  signals: Signal[];
 }) {
   const hydrated = useHydrated();
+  const telemetry = useTelemetry();
   const operationStatus =
     criticalAlarms > 0
       ? { label: "OPERAÇÃO EM ATENÇÃO", color: "var(--state-danger)" }
@@ -50,6 +55,11 @@ export function CcoHeader({
             CCO CENTRAL
           </p>
           <p className="tech-label">ArcelorMittal Libéria</p>
+          <p className="mt-1 font-mono text-[8px] text-muted-foreground">
+            {telemetry.role
+              ? `SIMULAÇÃO + ${telemetry.devices.length} SINAL(IS) COM TELEMETRIA`
+              : "MALHA EM SIMULAÇÃO · LEITURA NÃO CONECTADA"}
+          </p>
         </div>
       </div>
 
@@ -93,7 +103,8 @@ export function CcoHeader({
         <StatusChip label="Dados" value={connectivity.sync} />
       </div>
 
-      <div className="ml-auto flex items-center gap-4">
+      <div className="flex w-full flex-wrap items-center justify-between gap-2 xl:ml-auto xl:w-auto xl:gap-4">
+        <EquipmentDialog signals={signals} onSelect={onSelectAlert} />
         <AlertsDialog alarms={alarms} onSelect={onSelectAlert} />
         <Link
           to="/historico"
@@ -102,16 +113,18 @@ export function CcoHeader({
           Histórico (F4)
         </Link>
         <div className="text-right">
-          <p className="font-mono text-[11px] text-foreground">{operator}</p>
+          <p className="font-mono text-[11px] text-foreground">{telemetry.username ?? operator}</p>
           <select
             aria-label="Nível de acesso"
-            value={accessLevel}
+            value={telemetry.role ?? accessLevel}
+            disabled={telemetry.role !== null}
             onChange={(e) => onAccessLevelChange(e.target.value as AccessLevel)}
             className="mt-0.5 rounded border border-border bg-surface-2 px-1.5 py-0.5 font-mono text-[10px] tracking-wider text-muted-foreground uppercase"
           >
             <option value="OPERADOR">Operador</option>
             <option value="SUPERVISOR">Supervisor</option>
             <option value="ADMINISTRADOR">Administrador</option>
+            <option value="SUPERADMIN">Superadmin</option>
           </select>
         </div>
       </div>

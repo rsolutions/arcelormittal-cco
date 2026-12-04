@@ -15,6 +15,15 @@ dist-ssr
 .tanstack/**
 .nitro
 *.local
+.env
+.env.*
+!.env.example
+__pycache__/
+*.pyc
+backend/**/access.json
+backend/**/leitura-painel.json
+**/admin-painel.json
+**/superadmin-painel.json
 
 # Wrangler / Cloudflare
 .wrangler/

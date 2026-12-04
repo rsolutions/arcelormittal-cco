@@ -1,4 +1,6 @@
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { useTelemetry } from "./useTelemetry";
+import { applyTelemetry } from "@/lib/cco/telemetry";
 import { ccoStore, simulationService } from "@/services";
 import type { CcoState } from "@/lib/cco/types";
 
@@ -7,7 +9,13 @@ export function useCco(): CcoState {
   useEffect(() => {
     simulationService.ensureStarted();
   }, []);
-  return useSyncExternalStore(ccoStore.subscribe, ccoStore.getSnapshot, ccoStore.getSnapshot);
+  const state = useSyncExternalStore(
+    ccoStore.subscribe,
+    ccoStore.getSnapshot,
+    ccoStore.getSnapshot,
+  );
+  const telemetry = useTelemetry();
+  return useMemo(() => applyTelemetry(state, telemetry), [state, telemetry]);
 }
 
 /** True only after hydration — used for clock rendering to avoid SSR mismatch. */

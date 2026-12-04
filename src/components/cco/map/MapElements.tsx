@@ -81,6 +81,7 @@ export function SignalLamp({
       opacity={dimmed && aspect === "AZUL" ? 0.55 : 1}
       className="cursor-pointer"
       data-signal={signal.id}
+      data-equipment-token={signal.telemetry?.token}
       data-aspect={aspect}
       aria-label={`Sinal ${signal.label ?? signal.id} — ${aspect}`}
       onClick={onSelect}

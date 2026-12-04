@@ -5,6 +5,7 @@ import { DetailPanel } from "@/components/cco/DetailPanel";
 import { RailwayMap, type MapFilters } from "@/components/cco/RailwayMap";
 import { BootScreen } from "@/components/cco/BootScreen";
 import { useCco, useHydrated } from "@/hooks/useCco";
+import { useTelemetry } from "@/hooks/useTelemetry";
 import { locateObject } from "@/lib/cco/locate";
 import { projectSchematicPoint } from "@/lib/cco/schematic-layout";
 import type { AccessLevel, SelectedObject } from "@/lib/cco/types";
@@ -40,6 +41,7 @@ const INITIAL_FILTERS: MapFilters = {
 
 function CcoPanel() {
   const state = useCco();
+  const telemetry = useTelemetry();
   const hydrated = useHydrated();
   const navigate = useNavigate();
   const [selected, setSelected] = useState<SelectedObject | null>(null);
@@ -110,6 +112,7 @@ function CcoPanel() {
         criticalAlarms={state.kpis.criticalAlarms}
         alarms={state.alarms}
         onSelectAlert={selectAndFocus}
+        signals={state.signals}
       />
 
       <main className="relative flex min-h-0 flex-1">
@@ -138,7 +141,7 @@ function CcoPanel() {
               <DetailPanel
                 state={state}
                 selected={selected}
-                accessLevel={accessLevel}
+                accessLevel={telemetry.role ?? accessLevel}
                 onClose={() => setSelected(null)}
                 onSelect={setSelected}
                 onLocate={focus}

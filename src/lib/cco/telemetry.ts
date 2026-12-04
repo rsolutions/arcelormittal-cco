@@ -1,0 +1,209 @@
+import { z } from "zod";
+import type { Alarm, CcoState } from "./types";
+
+const bit = z.union([z.literal(0), z.literal(1)]);
+const aspect = z.enum(["AZUL", "VERMELHO", "INDEFINIDO"]);
+const indication = z.object({
+  aspect,
+  red: bit,
+  blue: bit,
+  requestedAspect: z.enum(["AZUL", "VERMELHO"]),
+});
+export const boardSchema = z.object({
+  protocol: z.literal("cco-board-v1"),
+  token: z.string().length(8),
+  loraAddress: z.number().int().min(0).max(65535),
+  inputs: z.object({ "8": bit, "9": bit, "12": bit, "13": bit, "14": bit, "15": bit }),
+  outputs: z.object({ "1": bit, "2": bit }),
+  analog: z.array(z.number().finite()).length(8),
+  principal: indication.extend({ auxiliaryRed: bit, auxiliaryBlue: bit }),
+  repeater: indication,
+  errorCode: z.number().int().min(0).max(255),
+  deviceTimestamp: z.number().int().nonnegative(),
+  deviceTime: z.string().datetime({ offset: true }),
+});
+export const equipmentSchema = z
+  .object({
+    token: z.string().length(8),
+    name: z.string(),
+    yardId: z.string(),
+    signalLabel: z.string(),
+    receivedAt: z.string().datetime({ offset: true }).nullable(),
+    topic: z.string().nullable(),
+    qos: z.number().int().nullable(),
+    retained: z.boolean().nullable(),
+    online: z.boolean(),
+    ageSeconds: z.number().nullable(),
+    data: boardSchema.nullable(),
+  })
+  .refine((device) => !device.data || device.data.token === device.token, "Token divergente");
+export const equipmentResponseSchema = z.object({
+  version: z.literal(1),
+  generatedAt: z.string().datetime({ offset: true }),
+  devices: z.array(equipmentSchema).max(1000),
+  pendingDecodes: z.number().int().nonnegative(),
+  latestRejection: z.object({ received_at: z.string(), reason: z.string() }).nullable(),
+  user: z.object({
+    username: z.string(),
+    role: z.enum(["OPERADOR", "ADMINISTRADOR", "SUPERADMIN"]),
+  }),
+});
+export const identificationSchema = z.object({
+  revision: z.number().int().nonnegative(),
+  locations: z.array(
+    z.object({
+      yardId: z.string(),
+      yardName: z.string(),
+      signalLabel: z.string(),
+      signalId: z.string(),
+    }),
+  ),
+  bindings: z.array(
+    z.object({
+      token: z.string().length(8),
+      name: z.string(),
+      yardId: z.string(),
+      signalLabel: z.string(),
+    }),
+  ),
+  observedTokens: z.array(
+    z.object({
+      token: z.string().length(8),
+      loraAddress: z.number().int(),
+      receivedAt: z.string().datetime({ offset: true }),
+      deviceTime: z.string().datetime({ offset: true }),
+      principalAspect: aspect,
+    }),
+  ),
+  audit: z.array(
+    z.object({
+      id: z.number(),
+      changedAt: z.string(),
+      actor: z.string(),
+      role: z.string(),
+      action: z.string(),
+      token: z.string(),
+      beforeState: z.unknown(),
+      afterState: z.unknown(),
+    }),
+  ),
+});
+export type Identification = z.infer<typeof identificationSchema>;
+export type Equipment = z.infer<typeof equipmentSchema>;
+export type BoardData = z.infer<typeof boardSchema>;
+export interface TelemetrySnapshot {
+  status: "DISCONNECTED" | "LOADING" | "CONNECTED" | "ERROR";
+  devices: Equipment[];
+  updatedAt: number | null;
+  message: string | null;
+  pendingDecodes: number;
+  role: "OPERADOR" | "ADMINISTRADOR" | "SUPERADMIN" | null;
+  username: string | null;
+}
+
+export function equipmentOnline(device: Equipment, snapshot: TelemetrySnapshot, now = Date.now()) {
+  if (snapshot.status !== "CONNECTED" || !snapshot.updatedAt || now - snapshot.updatedAt > 30000)
+    return false;
+  if (!device.receivedAt || !device.data) return false;
+  const age = now - Date.parse(device.receivedAt);
+  const sourceAge = now - device.data.deviceTimestamp * 1000;
+  return (
+    device.online && age >= -60000 && age <= 660000 && sourceAge >= -60000 && sourceAge <= 660000
+  );
+}
+
+/** Only commissioned equipment overrides the simulated map. Relays do not override feedback. */
+export function applyTelemetry(
+  state: CcoState,
+  snapshot: TelemetrySnapshot,
+  now = Date.now(),
+): CcoState {
+  const devices = snapshot.devices;
+  const signals = state.signals.map((signal) => {
+    const device = devices.find(
+      (d) => d.yardId === signal.yardId && d.signalLabel === signal.label,
+    );
+    if (!device) return signal;
+    const online = equipmentOnline(device, snapshot, now);
+    const indication = device.data?.principal.aspect;
+    return {
+      ...signal,
+      telemetry: device,
+      aspect: !online
+        ? ("CINZA" as const)
+        : indication === "AZUL"
+          ? ("AZUL" as const)
+          : ("VERMELHO" as const),
+      status: !online
+        ? ("OFFLINE" as const)
+        : indication === "INDEFINIDO"
+          ? ("FALHA" as const)
+          : ("ONLINE" as const),
+      lastUpdate: device.receivedAt ? Date.parse(device.receivedAt) : 0,
+      lastEvent: !online
+        ? "Sem telemetria recente"
+        : indication === "INDEFINIDO"
+          ? "I8/I9 sem indicação válida"
+          : `Retorno confirmado: ${indication}`,
+    };
+  });
+  const alarms: Alarm[] = [];
+  if (snapshot.status === "CONNECTED")
+    for (const device of devices) {
+      const signal = signals.find((s) => s.telemetry?.token === device.token);
+      if (!signal) continue;
+      const timestamp = device.receivedAt ? Date.parse(device.receivedAt) : now;
+      const add = (type: string, description: string, severity: Alarm["severity"]) =>
+        alarms.push({
+          id: `MQTT-${device.token}-${type}`,
+          type,
+          description,
+          severity,
+          objectKind: "SINAL",
+          objectId: signal.id,
+          timestamp,
+          acknowledged: false,
+          resolved: false,
+          muted: false,
+        });
+      if (!equipmentOnline(device, snapshot, now))
+        add("SEM_TELEMETRIA", `${device.name}: sem atualização recente`, "ALTO");
+      else {
+        if (device.data?.principal.aspect === "INDEFINIDO")
+          add("RETORNO_INDEFINIDO", `${device.name}: retorno I8/I9 indefinido`, "ALTO");
+        if (device.data?.repeater.aspect === "INDEFINIDO")
+          add("REPETIDORA_INDEFINIDA", `${device.name}: retorno da repetidora indefinido`, "MEDIO");
+      }
+      if (device.data?.errorCode)
+        add(
+          "CODIGO_EQUIPAMENTO",
+          `${device.name}: código ${device.data.errorCode} recebido; descrição ainda não cadastrada`,
+          "INFO",
+        );
+    }
+  const combinedAlarms = [...alarms, ...state.alarms];
+  const allOnline = devices.every((device) => equipmentOnline(device, snapshot, now));
+  return {
+    ...state,
+    signals,
+    alarms: combinedAlarms,
+    kpis: {
+      ...state.kpis,
+      criticalAlarms: combinedAlarms.filter(
+        (alarm) => !alarm.resolved && alarm.severity === "CRITICO",
+      ).length,
+    },
+    connectivity:
+      snapshot.status === "CONNECTED"
+        ? {
+            ...state.connectivity,
+            server: "ONLINE",
+            database: "ONLINE",
+            comms: allOnline ? "ONLINE" : "DEGRADADO",
+            devices: allOnline ? "ONLINE" : "DEGRADADO",
+            sync: allOnline ? "SINCRONIZADOS" : "DESATUALIZADOS",
+            overall: allOnline ? state.connectivity.overall : "DEGRADADO",
+          }
+        : state.connectivity,
+  };
+}

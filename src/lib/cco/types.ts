@@ -1,3 +1,4 @@
+import type { Equipment } from "./telemetry";
 /**
  * Domain model for the railway CCO.
  *
@@ -25,7 +26,7 @@ export type TrainStatus = "EM_CIRCULACAO" | "PARADO" | "EM_ESTACAO" | "ATRASADO"
 
 export type AlarmSeverity = "CRITICO" | "ALTO" | "MEDIO" | "INFO";
 
-export type AccessLevel = "OPERADOR" | "SUPERVISOR" | "ADMINISTRADOR";
+export type AccessLevel = "OPERADOR" | "SUPERVISOR" | "ADMINISTRADOR" | "SUPERADMIN";
 
 export type ViewMode = "OPERACIONAL" | "INFRAESTRUTURA" | "ALARMES";
 
@@ -50,6 +51,7 @@ export interface TrackSegment {
 }
 
 export interface Signal {
+  telemetry?: Equipment;
   id: string;
   yardId: string;
   label?: string;

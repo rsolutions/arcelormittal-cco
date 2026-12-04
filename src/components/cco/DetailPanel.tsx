@@ -5,6 +5,7 @@ import { signalAspect, yardSignals } from "@/lib/cco/route-state";
 import type { AccessLevel, CcoState, SelectedObject } from "@/lib/cco/types";
 import { switchService, trackService } from "@/services";
 import { aspectColor, severityColor, severityLabel, switchColor, trackColor } from "./map/palette";
+import { EquipmentDetails } from "./EquipmentDetails";
 
 export function DetailPanel({
   state,
@@ -172,8 +173,16 @@ function SignalDetails({
       <Row label="Linha" value={LINE_LABELS[signal.line]} />
       <Row label="Protege o trecho" value={signal.protects} />
       <Row label="Comunicação" value={signal.status} color={aspectColor[aspect]} />
-      <Row label="Última atualização" value={formatClock(signal.lastUpdate || state.clock)} />
+      <Row
+        label="Última atualização"
+        value={
+          signal.telemetry && !signal.lastUpdate
+            ? "Ainda não recebida"
+            : formatClock(signal.lastUpdate || state.clock)
+        }
+      />
       <Row label="Último evento" value={signal.lastEvent} />
+      {signal.telemetry ? <EquipmentDetails device={signal.telemetry} /> : null}
     </div>
   );
 }
@@ -392,7 +401,7 @@ function YardDetails({
                 </div>
                 <p className="mt-2 font-mono text-[10px] text-muted-foreground">
                   {aspect === "AZUL"
-                        ? route
+                    ? route
                     : aspect === "CINZA"
                       ? "Sem sinal do equipamento"
                       : "Rota não definida"}

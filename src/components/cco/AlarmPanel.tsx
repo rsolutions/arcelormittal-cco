@@ -148,26 +148,32 @@ export function AlarmPanel({
                     onClick={() => onLocate(alarm)}
                     icon={<Crosshair className="h-3 w-3" />}
                   />
-                  <IconAction
-                    label={alarm.acknowledged ? "Reconhecido" : "Reconhecer alarme"}
-                    active={alarm.acknowledged}
-                    onClick={() => alarmService.acknowledge(alarm.id)}
-                    icon={<Check className="h-3 w-3" />}
-                  />
-                  <IconAction
-                    label={alarm.muted ? "Reativar som" : "Silenciar alarme"}
-                    active={alarm.muted}
-                    onClick={() => alarmService.mute(alarm.id)}
-                    icon={<BellOff className="h-3 w-3" />}
-                  />
-                  <button
-                    type="button"
-                    onClick={() => alarmService.resolve(alarm.id)}
-                    disabled={alarm.resolved}
-                    className="rounded border border-border px-1.5 py-0.5 font-mono text-[9px] tracking-wider text-muted-foreground uppercase hover:text-foreground disabled:opacity-40"
-                  >
-                    Resolver
-                  </button>
+                  {!alarm.id.startsWith("MQTT-") ? (
+                    <>
+                      <IconAction
+                        label={alarm.acknowledged ? "Reconhecido" : "Reconhecer alarme"}
+                        active={alarm.acknowledged}
+                        onClick={() => alarmService.acknowledge(alarm.id)}
+                        icon={<Check className="h-3 w-3" />}
+                      />
+                      <IconAction
+                        label={alarm.muted ? "Reativar som" : "Silenciar alarme"}
+                        active={alarm.muted}
+                        onClick={() => alarmService.mute(alarm.id)}
+                        icon={<BellOff className="h-3 w-3" />}
+                      />
+                      <button
+                        type="button"
+                        onClick={() => alarmService.resolve(alarm.id)}
+                        disabled={alarm.resolved}
+                        className="rounded border border-border px-1.5 py-0.5 font-mono text-[9px] tracking-wider text-muted-foreground uppercase hover:text-foreground disabled:opacity-40"
+                      >
+                        Resolver
+                      </button>
+                    </>
+                  ) : (
+                    <span className="px-2 text-[9px] text-muted-foreground">Somente leitura</span>
+                  )}
                 </div>
               </li>
             ))}

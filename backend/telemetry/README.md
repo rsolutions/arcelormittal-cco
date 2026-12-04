@@ -1,0 +1,110 @@
+# Telemetria e identificação dos equipamentos
+
+Implantação na VPS `187.127.60.38` em 04/12/2026. O frontend continua conectado ao GitHub/Lovable.
+
+## Uso no painel
+
+1. Abra **Equipamentos** no header.
+2. Escolha **Admin** ou **Superadmin** em Perfil de acesso e informe a senha do respectivo perfil.
+3. Abra **Identificar equipamentos**. O botão aparece somente após autenticação com um desses perfis.
+4. Selecione um token já recebido; a lista informa o endereço LoRa e o último recebimento.
+5. Escolha **Estação / pátio** e **Sinaleiro** e clique em **Salvar vínculo**.
+6. Use **Ver no mapa** ou clique no sinal para consultar os dados da controladora vinculada.
+
+O perfil Consulta/Operador visualiza a telemetria, mas não acessa as alterações. O seletor local de perfil da simulação não concede permissões no servidor. As permissões de cadastro são iguais para Admin e Superadmin nesta etapa; não há gerenciador de contas no frontend.
+
+Cada token pode ocupar um sinaleiro por vez; cada sinaleiro pode receber uma controladora. Uma substituição desativa o vínculo anterior na mesma transação. Alterações são registradas com usuário, perfil, horário e estado anterior/novo. Uma revisão do cadastro impede sobrescrever silenciosamente uma alteração simultânea feita por outro administrador. Remover o vínculo mantém as mensagens históricas.
+
+Vínculo inicial preservado: **FFFFFFFF, LoRa 101 → MOKRA / 1E (E1), sentido Bakhon**. A principal e a repetidora pertencem à mesma placa. Tokens anteriores, como AAAAAAAA e ABCDEF12, podem aparecer na descoberta porque foram recebidos em testes; essa lista não indica quantas placas estão atualmente online. Não há cadastro automático de vínculo para novos tokens.
+
+Os 27 sinaleiros disponíveis são derivados de `YARDS`/`SIGNALS` do mapa, pelo script `scripts/equipment-catalog.cjs`. Os pontos operacionais desta versão são pátios; a interface usa o rótulo Estação / pátio. O cadastro não modifica geometria.
+
+## Acessos privados
+
+| Perfil | Usuário web | Arquivo privado na VPS |
+|---|---|---|
+| Consulta / Operador | `cco-leitura` | `/root/cco-mqtt-access/leitura-painel.json` |
+| Admin | `painel-admin` | `/root/cco-mqtt-access/admin-painel.json` |
+| Superadmin | `painel-superadmin` | `/root/cco-mqtt-access/superadmin-painel.json` |
+
+As senhas são distintas das contas SSH, MQTT e PostgreSQL. São geradas na VPS, não fazem parte do GitHub e não são incluídas no frontend. O painel mantém a credencial web apenas em memória durante a conexão; não usa URL, localStorage ou sessionStorage. Fechar/recarregar a página exige conectar novamente. O acesso usa HTTPS com certificado público válido para o IP, renovado pelo mecanismo existente. O token de oito caracteres identifica a placa e **não é uma senha de acesso**.
+
+## Leitura da mensagem
+
+Formato: **33 campos separados por `|`**; o último contém `código,timestamp`. Pacotes com formato anterior ou campos utilizados inválidos são rejeitados somente na projeção; o original permanece no histórico bruto.
+
+| Campo utilizado | Interpretação |
+|---|---|
+| Token | Identificador de 8 caracteres |
+| Endereço LoRa | Inteiro sem sinal de 16 bits |
+| Output 1 | Relé principal: 1 azul, 0 vermelho |
+| Input 8 / 9 | Retorno vermelho / azul da principal; determina a cor no mapa |
+| Output 2 | Relé repetidora: 1 azul, 0 vermelho |
+| Input 12 / 13 | Auxiliares vermelho / azul da principal; não prevalecem sobre I8/I9 |
+| Input 14 / 15 | Retorno vermelho / azul da repetidora |
+| Analog Input 0 / 1 | Corrente vermelha / azul da principal |
+| Analog Input 2 / 3 | Corrente vermelha / azul da repetidora |
+| Analog Input 4 | Tensão do banco de baterias |
+| Analog Input 5 | Corrente consumida |
+| Analog Input 6 | Tensão do painel solar |
+| Analog Input 7 | Corrente de carregamento |
+| Código de erro | Inteiro de 0 a 255; descrições ainda não fornecidas |
+| Timestamp | Unix em segundos, separado da data de recepção no servidor |
+
+**Campos em vermelho ignorados:** Input 0–7, Input 10–11, ângulos X/Y/Z e temperatura. Suas posições são saltadas, sem conversão, validação numérica, medição derivada ou exibição. A recepção bruta anterior continua arquivando o pacote integral para preservar o original; a nova projeção e a API não incluem esses campos nem o payload bruto.
+
+As medições analógicas são apresentadas como números, sem inventar escala, unidade ou limites elétricos ainda não especificados. O código 255 é mostrado como recebido, sem atribuir uma descrição ou alarme crítico não definido.
+
+Retornos vermelho=1/azul=0 e vermelho=0/azul=1 indicam vermelho e azul, respectivamente. Dois valores iguais são retorno indefinido. A repetidora indefinida não muda a indicação da principal. Se a própria principal for indefinida, o mapa usa estado de falha e indicação restritiva, com rota branca; seus detalhes identificam o retorno indefinido.
+
+Um dado só é considerado recente com recebimento e timestamp da placa dentro de **11 minutos** (dois ciclos de cinco minutos e margem), aceitando até um minuto de adiantamento do relógio. Falha de consulta ou dados antigos deixam o sinal vinculado cinza. Uma mensagem retida antiga recebida agora não aparece como estado atual. Datas são armazenadas em UTC e exibidas no horário do navegador.
+
+## Arquitetura e persistência
+
+```text
+Broker MQTT → consumidor bruto → mqtt_messages + decode_queue (mesma transação)
+                             → decodificador → device_latest
+Admin/Superadmin → API HTTPS → device_registry + binding_audit
+Frontend → API HTTPS → vínculo ativo + último dado daquele token → sinal no mapa
+```
+
+O histórico bruto de 12 meses e seus consumidores anteriores foram preservados. Um trigger PostgreSQL insere a referência na fila de interpretação na mesma transação do registro bruto. O worker processa lotes de 100 referências, preserva a fila após erro e mantém uma projeção por token. Reprocessar a mesma referência não altera a data nem duplica o estado. Pacotes rejeitados têm motivo em `decode_rejections`. A projeção/fila/rejeições seguem 12 meses; configuração de vínculos e auditoria são dados de manutenção separados.
+
+O serviço `cco-telemetry` inicia automaticamente e utiliza usuário de sistema próprio, conexão PostgreSQL local por identidade e limites de 256 MiB e 50% de um núcleo. Sua API interna escuta somente em `127.0.0.1:8081`; o Nginx publica HTTPS em 443. A porta 5432 continua fechada, e a porta 80 permanece livre para o Certbot. A renovação do certificado recarrega também o Nginx.
+
+Somente os tokens com vínculo habilitado são retornados para a leitura operacional. Alterar o vínculo atualiza imediatamente quem salvou e os outros painéis na próxima consulta, a cada 10 segundos. Demais sinais continuam no simulador, identificado no header. Não há envio de comandos físicos às placas. Os alertas derivados de telemetria são somente leitura; reconhecimento/resolução permanecem recursos da simulação.
+
+## API
+
+Todas as rotas de dados exigem HTTP Basic sobre HTTPS, com credencial web do perfil correspondente. A resposta de consulta informa o perfil verificado pelo servidor. CORS permite clientes web com Authorization explícito; não há autenticação por cookies ou credenciais embutidas na URL.
+
+| Método / rota | Permissão |
+|---|---|
+| `GET /api/v1/equipment` | Consulta, Admin, Superadmin |
+| `GET /api/v1/identification` | Admin, Superadmin |
+| `PUT /api/v1/bindings` | Admin, Superadmin |
+| `DELETE /api/v1/bindings` | Admin, Superadmin |
+
+PUT recebe `token`, `yardId`, `signalLabel` e `expectedRevision`. DELETE recebe `token` e `expectedRevision`. Token ainda não recebido e local fora do catálogo retornam 400; falta de autenticação retorna 401; perfil sem permissão, 403; revisão antiga, 409. Campos de perfil enviados pelo cliente não elevam privilégios. Não há rota de comando MQTT.
+
+## Operação por SSH
+
+```sh
+systemctl status cco-telemetry nginx --no-pager
+journalctl -u cco-telemetry -f
+cco-db-status
+cco-db-recent --limit 10 --topic cco/testes/placa-001/telemetria
+```
+
+Contas privadas do serviço: `/etc/cco-telemetry/access.json`, permissões 640, `root:cco-telemetry`. As cópias de entrega em `/root/cco-mqtt-access` são acessíveis somente por root. Backups diários do banco incluem projeção, fila e cadastros; a configuração privada de acesso deve ser protegida separadamente. Backup externo continua pendente.
+
+Instalação em outra VPS preparada com o banco/broker: instalar Nginx e Gunicorn, enviar esta pasta sem arquivos de acesso, executar `install.py` e depois `migrate_identification.py`. O instalador inicial não é um atualizador: interrompe se já houver implantação. Gerar novamente `locations.json` com `npm run catalog` e aplicar a migração quando houver alteração na lista de pátios/sinaleiros. Em uma restauração, criar também o usuário/papel `cco-telemetry` antes de restaurar permissões.
+
+## Validação
+
+- Testes do protocolo: `python -m unittest discover -s backend/telemetry -p 'test_protocol.py'`.
+- Testes de mapa/projeção: `npm test`; verificação TypeScript e build de produção.
+- HTTP externo real: 401 sem credencial, 403 para Operador, Admin/Superadmin autorizados, revisão antiga 409 e local/token desconhecidos 400.
+- Cadastro e remoção persistidos na VPS, com auditoria e restauração dos vínculos iniciais após os testes.
+- Teste visual no desktop e celular: autenticação, tokens descobertos, escolha de pátio/sinaleiro, atualização do mapa e remoção do vínculo.
+- Token FFFFFFFF permaneceu vinculado a MOKRA/1E ao final. Os registros mais recentes recebidos eram de 30/11/2026; sua condição é indicada como desatualizada.

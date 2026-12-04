@@ -1,5 +1,7 @@
 # RailSight CCO
 
+Atualização em 04/12/2026: leitura real por token e menu de identificação de equipamentos para Admin/Superadmin, com vínculos persistidos na VPS. Consulte [operação, protocolo e implantação](backend/telemetry/README.md). O token inicial FFFFFFFF/101 está vinculado a MOKRA/1E; os demais sinais continuam em simulação. Credenciais não fazem parte do repositório.
+
 DESENVOLVIMENTO DE PAINEL SINÓTICO FERROVIÁRIO — CCO
 
 1. OBJETIVO DO PROJETO

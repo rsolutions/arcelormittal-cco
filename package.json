@@ -8,7 +8,8 @@
     "build": "vite build",
     "build:dev": "vite build --mode development",
     "preview": "vite preview",
-    "test": "node --experimental-strip-types --test src/lib/cco/route-state.test.ts",
+    "test": "node --experimental-strip-types --test src/lib/cco/route-state.test.ts src/lib/cco/telemetry.test.ts",
+    "catalog": "node scripts/equipment-catalog.cjs",
     "lint": "eslint .",
     "format": "prettier --write ."
   },

@@ -1,0 +1,80 @@
+"""Decode only the agreed visible fields. Red rows are deliberately skipped."""
+from datetime import datetime, timezone
+import math
+import re
+
+VERSION = 'cco-board-v1'
+INPUT_POSITIONS = {8: 11, 9: 12, 12: 16, 13: 17, 14: 18, 15: 19}
+IGNORED_POSITIONS = (*range(2, 10), 14, 15, 28, 29, 30, 31)
+
+
+class InvalidFrame(ValueError):
+    pass
+
+
+def integer(value, maximum, label):
+    if not re.fullmatch(r'[0-9]+', value) or int(value) > maximum:
+        raise InvalidFrame(f'{label}: inteiro fora do intervalo 0..{maximum}')
+    return int(value)
+
+
+def bit(value, label):
+    if value not in ('0', '1'):
+        raise InvalidFrame(f'{label}: esperado 0 ou 1')
+    return int(value)
+
+
+def number(value, label):
+    if not re.fullmatch(r'[+-]?(?:\d+(?:\.\d*)?|\.\d+)', value):
+        raise InvalidFrame(f'{label}: número decimal inválido')
+    result = float(value)
+    if not math.isfinite(result):
+        raise InvalidFrame(f'{label}: número não finito')
+    return result
+
+
+def pair(red, blue):
+    if (red, blue) == (1, 0):
+        return 'VERMELHO'
+    if (red, blue) == (0, 1):
+        return 'AZUL'
+    return 'INDEFINIDO'
+
+
+def decode(payload):
+    if len(payload) > 4096:
+        raise InvalidFrame('Mensagem maior que 4096 bytes')
+    try:
+        text = payload.decode('ascii')
+    except UnicodeDecodeError as error:
+        raise InvalidFrame('Mensagem não é ASCII') from error
+    fields = text.strip('\r\n').split('|')
+    if len(fields) != 33:
+        raise InvalidFrame(f'Protocolo exige 33 campos; recebidos {len(fields)}')
+    token = fields[0]
+    if len(token) != 8 or any(ord(c) < 33 or ord(c) > 126 or c in '|,' for c in token):
+        raise InvalidFrame('Token deve ter 8 caracteres ASCII sem separadores')
+    final = fields[32].split(',')
+    if len(final) != 2:
+        raise InvalidFrame('Último campo exige código de erro,timestamp')
+    inputs = {str(i): bit(fields[p], f'Input {i}') for i, p in INPUT_POSITIONS.items()}
+    outputs = {'1': bit(fields[10], 'Output 1'), '2': bit(fields[13], 'Output 2')}
+    epoch = integer(final[1], 253402300799, 'Timestamp')
+    return {
+        'protocol': VERSION, 'token': token,
+        'loraAddress': integer(fields[1], 65535, 'Endereço LoRa'),
+        'inputs': inputs, 'outputs': outputs,
+        'analog': [number(fields[20+i], f'Analog Input {i}') for i in range(8)],
+        'principal': {
+            'aspect': pair(inputs['8'], inputs['9']),
+            'red': inputs['8'], 'blue': inputs['9'],
+            'requestedAspect': 'AZUL' if outputs['1'] else 'VERMELHO',
+            'auxiliaryRed': inputs['12'], 'auxiliaryBlue': inputs['13']},
+        'repeater': {
+            'aspect': pair(inputs['14'], inputs['15']),
+            'red': inputs['14'], 'blue': inputs['15'],
+            'requestedAspect': 'AZUL' if outputs['2'] else 'VERMELHO'},
+        'errorCode': integer(final[0], 255, 'Código de erro'),
+        'deviceTimestamp': epoch,
+        'deviceTime': datetime.fromtimestamp(epoch, timezone.utc).isoformat(),
+    }
