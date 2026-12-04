@@ -7,21 +7,31 @@ const indication = z.object({
   aspect,
   red: bit,
   blue: bit,
-  requestedAspect: z.enum(["AZUL", "VERMELHO"]),
 });
-export const boardSchema = z.object({
-  protocol: z.literal("cco-board-v1"),
-  token: z.string().length(8),
-  loraAddress: z.number().int().min(0).max(65535),
-  inputs: z.object({ "8": bit, "9": bit, "12": bit, "13": bit, "14": bit, "15": bit }),
-  outputs: z.object({ "1": bit, "2": bit }),
-  analog: z.array(z.number().finite()).length(8),
-  principal: indication.extend({ auxiliaryRed: bit, auxiliaryBlue: bit }),
-  repeater: indication,
-  errorCode: z.number().int().min(0).max(255),
-  deviceTimestamp: z.number().int().nonnegative(),
-  deviceTime: z.string().datetime({ offset: true }),
-});
+export function signalActuation(outputs: { "1": 0 | 1; "2": 0 | 1 }) {
+  const forcedRed = outputs["2"] === 1;
+  const effectiveOutput1 = forcedRed ? 0 : outputs["1"];
+  return {
+    effectiveOutput1,
+    forcedRed,
+    aspect: effectiveOutput1 === 1 ? ("AZUL" as const) : ("VERMELHO" as const),
+  };
+}
+export const boardSchema = z
+  .object({
+    protocol: z.literal("cco-board-v1"),
+    token: z.string().length(8),
+    loraAddress: z.number().int().min(0).max(65535),
+    inputs: z.object({ "8": bit, "9": bit, "12": bit, "13": bit, "14": bit, "15": bit }),
+    outputs: z.object({ "1": bit, "2": bit }),
+    analog: z.array(z.number().finite()).length(8),
+    principal: indication.extend({ auxiliaryRed: bit, auxiliaryBlue: bit }),
+    repeater: indication,
+    errorCode: z.number().int().min(0).max(255),
+    deviceTimestamp: z.number().int().nonnegative(),
+    deviceTime: z.string().datetime({ offset: true }),
+  })
+  .transform((data) => ({ ...data, actuation: signalActuation(data.outputs) }));
 export const equipmentSchema = z
   .object({
     token: z.string().length(8),
@@ -112,7 +122,7 @@ export function equipmentOnline(device: Equipment, snapshot: TelemetrySnapshot, 
   );
 }
 
-/** Only commissioned equipment overrides the simulated map. Relays do not override feedback. */
+/** Only commissioned equipment overrides the map. Output 2 has priority over Output 1. */
 export function applyTelemetry(
   state: CcoState,
   snapshot: TelemetrySnapshot,
@@ -125,26 +135,22 @@ export function applyTelemetry(
     );
     if (!device) return signal;
     const online = equipmentOnline(device, snapshot, now);
-    const indication = device.data?.principal.aspect;
+    const actuation = device.data ? signalActuation(device.data.outputs) : null;
     return {
       ...signal,
       telemetry: device,
       aspect: !online
         ? ("CINZA" as const)
-        : indication === "AZUL"
+        : actuation?.aspect === "AZUL"
           ? ("AZUL" as const)
           : ("VERMELHO" as const),
-      status: !online
-        ? ("OFFLINE" as const)
-        : indication === "INDEFINIDO"
-          ? ("FALHA" as const)
-          : ("ONLINE" as const),
+      status: !online ? ("OFFLINE" as const) : ("ONLINE" as const),
       lastUpdate: device.receivedAt ? Date.parse(device.receivedAt) : 0,
       lastEvent: !online
         ? "Sem telemetria recente"
-        : indication === "INDEFINIDO"
-          ? "I8/I9 sem indicação válida"
-          : `Retorno confirmado: ${indication}`,
+        : actuation?.forcedRed
+          ? "Vermelho prioritário: Saída 2 = 1"
+          : `Acionamento pela Saída 1: ${actuation?.aspect}`,
     };
   });
   const alarms: Alarm[] = [];

@@ -4,10 +4,12 @@ import {
   applyTelemetry,
   boardSchema,
   equipmentOnline,
+  signalActuation,
   type Equipment,
   type TelemetrySnapshot,
 } from "./telemetry.ts";
 import type { CcoState, Signal } from "./types";
+import { routeTone } from "./route-state.ts";
 
 const now = Date.parse("2026-12-04T18:00:00Z");
 const data = boardSchema.parse({
@@ -15,7 +17,7 @@ const data = boardSchema.parse({
   token: "FFFFFFFF",
   loraAddress: 101,
   inputs: { "8": 0, "9": 1, "12": 1, "13": 1, "14": 1, "15": 1 },
-  outputs: { "1": 1, "2": 1 },
+  outputs: { "1": 1, "2": 0 },
   analog: [0.5, 0.5, 0.5, 0.5, 35.5, 10.5, 29.5, 12.1],
   principal: {
     aspect: "AZUL",
@@ -82,7 +84,7 @@ const state = {
   },
 } as unknown as CcoState;
 
-test("principal feedback wins over auxiliary inputs and repeater; only linked signal changes", () => {
+test("effective actuation changes only the linked signal; auxiliary inputs and repeater stay independent", () => {
   const result = applyTelemetry(state, snapshot, now);
   assert.equal(result.signals[0]?.aspect, "AZUL");
   assert.equal(result.signals[1], state.signals[1]);
@@ -104,15 +106,57 @@ test("old, missing or unreachable data cannot look online", () => {
   );
   assert.equal(equipmentOnline(device, { ...snapshot, updatedAt: now - 31000 }, now), false);
 });
-test("indefinite primary is never presented as blue; requested relay does not overrule feedback", () => {
+test("indefinite feedback remains diagnostic and does not change the output rule", () => {
   const invalid = {
     ...device,
     data: { ...data, principal: { ...data.principal, aspect: "INDEFINIDO" as const } },
   };
   const result = applyTelemetry(state, { ...snapshot, devices: [invalid] }, now);
-  assert.equal(result.signals[0]?.status, "FALHA");
-  assert.equal(result.signals[0]?.aspect, "VERMELHO");
+  assert.equal(result.signals[0]?.status, "ONLINE");
+  assert.equal(result.signals[0]?.aspect, "AZUL");
   assert.ok(result.alarms.some((a) => a.type === "RETORNO_INDEFINIDO"));
+});
+test("all output combinations obey Output 2 priority, including blue feedback during forced red", () => {
+  for (const [first, second, effective, aspect] of [
+    [0, 0, 0, "VERMELHO"],
+    [1, 0, 1, "AZUL"],
+    [0, 1, 0, "VERMELHO"],
+    [1, 1, 0, "VERMELHO"],
+  ] as const) {
+    const outputs = { "1": first, "2": second };
+    const expected = { effectiveOutput1: effective, forcedRed: second === 1, aspect };
+    assert.deepEqual(signalActuation(outputs), expected);
+    // Deliberately stale derived values must not override the received bits.
+    const parsed = boardSchema.parse({ ...data, outputs, actuation: { aspect: "AZUL" } });
+    assert.deepEqual(parsed.actuation, expected);
+    assert.deepEqual(parsed.outputs, outputs);
+    const current = { ...device, data: parsed };
+    const result = applyTelemetry(state, { ...snapshot, devices: [current] }, now);
+    assert.equal(result.signals[0]?.aspect, aspect);
+    assert.equal(routeTone([result.signals[0]!]), aspect === "AZUL" ? "AZUL" : "BRANCA");
+    assert.equal(result.signals[1], state.signals[1]);
+    const offline = applyTelemetry(
+      state,
+      { ...snapshot, devices: [{ ...current, online: false }] },
+      now,
+    );
+    assert.equal(offline.signals[0]?.aspect, "CINZA");
+  }
+});
+
+test("releasing Output 2 uses current Output 1 without latching the previous red", () => {
+  let previous = state;
+  for (const [first, second, aspect] of [
+    [1, 0, "AZUL"],
+    [1, 1, "VERMELHO"],
+    [0, 1, "VERMELHO"],
+    [0, 0, "VERMELHO"],
+    [1, 0, "AZUL"],
+  ] as const) {
+    const current = { ...device, data: { ...data, outputs: { "1": first, "2": second } } };
+    previous = applyTelemetry(previous, { ...snapshot, devices: [current] }, now);
+    assert.equal(previous.signals[0]?.aspect, aspect);
+  }
 });
 test("ignored fields are stripped from frontend contract", () => {
   assert.equal("temperature" in data, false);

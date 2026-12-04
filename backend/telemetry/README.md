@@ -33,9 +33,9 @@ Formato: **33 campos separados por `|`**; o último contém `código,timestamp`.
 |---|---|
 | Token | Identificador de 8 caracteres |
 | Endereço LoRa | Inteiro sem sinal de 16 bits |
-| Output 1 | Relé principal: 1 azul, 0 vermelho |
-| Input 8 / 9 | Retorno vermelho / azul da principal; determina a cor no mapa |
-| Output 2 | Relé repetidora: 1 azul, 0 vermelho |
+| Output 1 | Comando principal: 1 azul, 0 vermelho, sujeito à prioridade da Output 2 |
+| Input 8 / 9 | Retorno vermelho / azul da principal, apresentado separadamente para conferência |
+| Output 2 | Prioridade de vermelho: 1 força a Output 1 efetiva para 0; 0 mantém a Output 1 recebida |
 | Input 12 / 13 | Auxiliares vermelho / azul da principal; não prevalecem sobre I8/I9 |
 | Input 14 / 15 | Retorno vermelho / azul da repetidora |
 | Analog Input 0 / 1 | Corrente vermelha / azul da principal |
@@ -51,7 +51,20 @@ Formato: **33 campos separados por `|`**; o último contém `código,timestamp`.
 
 As medições analógicas são apresentadas como números, sem inventar escala, unidade ou limites elétricos ainda não especificados. O código 255 é mostrado como recebido, sem atribuir uma descrição ou alarme crítico não definido.
 
-Retornos vermelho=1/azul=0 e vermelho=0/azul=1 indicam vermelho e azul, respectivamente. Dois valores iguais são retorno indefinido. A repetidora indefinida não muda a indicação da principal. Se a própria principal for indefinida, o mapa usa estado de falha e indicação restritiva, com rota branca; seus detalhes identificam o retorno indefinido.
+### Regra de acionamento revisada em 04/12/2026
+
+| Output 1 recebida | Output 2 recebida | Output 1 efetiva | Cor do acionamento |
+|---|---|---|---|
+| 0 | 0 | 0 | Vermelho |
+| 1 | 0 | 1 | Azul |
+| 0 | 1 | 0 | Vermelho |
+| 1 | 1 | 0 | Vermelho |
+
+A cor do sinal vinculado no mapa segue o **acionamento efetivo**: `Output 2 == 1 ? 0 : Output 1`. Com Output 2 em 0, usa-se a Output 1 do mesmo pacote, sem memorizar a condição anterior. Vermelho mantém a rota correspondente branca; azul mantém as regras de continuidade azul existentes. A Output 2 não é interpretada como comando independente da repetidora.
+
+`outputs` preserva os dois bits originais recebidos. `actuation` informa `effectiveOutput1`, `forcedRed` e `aspect`. O `principal.requestedAspect` da API acompanha o acionamento efetivo. `principal.aspect` continua sendo o retorno independente de I8/I9, e `repeater.aspect` o de I14/I15: vermelho=1/azul=0 é vermelho, vermelho=0/azul=1 é azul e bits iguais são retorno indefinido. Os detalhes mostram acionamento e retornos em cartões separados; os alertas de retorno indefinido continuam disponíveis, sem substituir a regra de cor das saídas. Não se presume confirmação física pelo cálculo nem se publica comando para a placa.
+
+Após atualizar `protocol.py` e `service.py` em `/opt/cco-telemetry`, copiar também `refresh_projection.py`, executar `systemctl restart cco-telemetry` e então `runuser -u cco-telemetry -- python3 /opt/cco-telemetry/refresh_projection.py`. Esse procedimento recalcula somente os últimos estados já arquivados, em lotes transacionais de até 100 equipamentos, preservando mensagens brutas, vínculos e horários originais. Pode ser repetido e não injeta mensagens MQTT.
 
 Um dado só é considerado recente com recebimento e timestamp da placa dentro de **11 minutos** (dois ciclos de cinco minutos e margem), aceitando até um minuto de adiantamento do relógio. Falha de consulta ou dados antigos deixam o sinal vinculado cinza. Uma mensagem retida antiga recebida agora não aparece como estado atual. Datas são armazenadas em UTC e exibidas no horário do navegador.
 

@@ -12,6 +12,9 @@ class ProtocolTests(unittest.TestCase):
         self.assertEqual(data['principal']['aspect'], 'AZUL')
         self.assertEqual(data['repeater']['aspect'], 'INDEFINIDO')
         self.assertEqual(data['outputs'], {'1': 1, '2': 1})
+        self.assertEqual(data['actuation'], {'effectiveOutput1': 0, 'forcedRed': True, 'aspect': 'VERMELHO'})
+        self.assertEqual(data['principal']['requestedAspect'], 'VERMELHO')
+        self.assertNotIn('requestedAspect', data['repeater'])
         self.assertEqual(data['analog'], [.5]*4+[35.5]*4)
         self.assertEqual(data['errorCode'], 255)
         self.assertEqual(data['deviceTime'], '2026-11-30T23:47:48+00:00')
@@ -31,6 +34,27 @@ class ProtocolTests(unittest.TestCase):
             fields = FRAME.split('|')
             fields[11], fields[12] = red, blue
             self.assertEqual(decode('|'.join(fields).encode())['principal']['aspect'], expected)
+
+    def test_output2_overrides_output1_in_all_four_combinations(self):
+        for first, second, effective, aspect in [(0, 0, 0, 'VERMELHO'), (1, 0, 1, 'AZUL'),
+                                                  (0, 1, 0, 'VERMELHO'), (1, 1, 0, 'VERMELHO')]:
+            with self.subTest(output1=first, output2=second):
+                fields = FRAME.split('|')
+                fields[10], fields[13] = str(first), str(second)
+                data = decode('|'.join(fields).encode())
+                self.assertEqual(data['outputs'], {'1': first, '2': second})
+                self.assertEqual(data['actuation'], {'effectiveOutput1': effective,
+                                                     'forcedRed': bool(second), 'aspect': aspect})
+                self.assertEqual(data['principal']['requestedAspect'], aspect)
+                # Independent feedback remains available even when it disagrees.
+                self.assertEqual(data['principal']['aspect'], 'AZUL')
+
+    def test_output2_release_uses_current_output1_without_latching(self):
+        for first, second, expected in [(1, 0, 'AZUL'), (1, 1, 'VERMELHO'),
+                                         (0, 1, 'VERMELHO'), (0, 0, 'VERMELHO'), (1, 0, 'AZUL')]:
+            fields = FRAME.split('|')
+            fields[10], fields[13] = str(first), str(second)
+            self.assertEqual(decode('|'.join(fields).encode())['actuation']['aspect'], expected)
 
     def test_bad_frames(self):
         for payload in [b'AAAA', b'\xff', FRAME.replace('AAAAAAAA','AAAA').encode(),

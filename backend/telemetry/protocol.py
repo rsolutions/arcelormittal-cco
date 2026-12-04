@@ -41,6 +41,14 @@ def pair(red, blue):
     return 'INDEFINIDO'
 
 
+def signal_actuation(outputs):
+    """Output 2 forces Output 1 logically low; retain the original received bits."""
+    forced_red = outputs['2'] == 1
+    effective = 0 if forced_red else outputs['1']
+    return {'effectiveOutput1': effective, 'forcedRed': forced_red,
+            'aspect': 'AZUL' if effective else 'VERMELHO'}
+
+
 def decode(payload):
     if len(payload) > 4096:
         raise InvalidFrame('Mensagem maior que 4096 bytes')
@@ -59,21 +67,21 @@ def decode(payload):
         raise InvalidFrame('Último campo exige código de erro,timestamp')
     inputs = {str(i): bit(fields[p], f'Input {i}') for i, p in INPUT_POSITIONS.items()}
     outputs = {'1': bit(fields[10], 'Output 1'), '2': bit(fields[13], 'Output 2')}
+    actuation = signal_actuation(outputs)
     epoch = integer(final[1], 253402300799, 'Timestamp')
     return {
         'protocol': VERSION, 'token': token,
         'loraAddress': integer(fields[1], 65535, 'Endereço LoRa'),
-        'inputs': inputs, 'outputs': outputs,
+        'inputs': inputs, 'outputs': outputs, 'actuation': actuation,
         'analog': [number(fields[20+i], f'Analog Input {i}') for i in range(8)],
         'principal': {
             'aspect': pair(inputs['8'], inputs['9']),
             'red': inputs['8'], 'blue': inputs['9'],
-            'requestedAspect': 'AZUL' if outputs['1'] else 'VERMELHO',
+            'requestedAspect': actuation['aspect'],
             'auxiliaryRed': inputs['12'], 'auxiliaryBlue': inputs['13']},
         'repeater': {
             'aspect': pair(inputs['14'], inputs['15']),
-            'red': inputs['14'], 'blue': inputs['15'],
-            'requestedAspect': 'AZUL' if outputs['2'] else 'VERMELHO'},
+            'red': inputs['14'], 'blue': inputs['15']},
         'errorCode': integer(final[0], 255, 'Código de erro'),
         'deviceTimestamp': epoch,
         'deviceTime': datetime.fromtimestamp(epoch, timezone.utc).isoformat(),

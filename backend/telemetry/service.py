@@ -111,7 +111,7 @@ def identification(conn):
           FROM telemetry.device_registry WHERE enabled ORDER BY name''').fetchall()
         observed=conn.execute('''SELECT token,(data->>'loraAddress')::int AS "loraAddress",
           received_at AS "receivedAt",data->>'deviceTime' AS "deviceTime",
-          data->'principal'->>'aspect' AS "principalAspect"
+          data->'actuation'->>'aspect' AS "principalAspect"
           FROM telemetry.device_latest ORDER BY received_at DESC''').fetchall()
         audit=conn.execute('''SELECT id,changed_at AS "changedAt",actor,role,action,token,
           before_state AS "beforeState",after_state AS "afterState"

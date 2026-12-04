@@ -1,5 +1,5 @@
 import type { Equipment } from "@/lib/cco/telemetry";
-import { equipmentOnline } from "@/lib/cco/telemetry";
+import { equipmentOnline, signalActuation } from "@/lib/cco/telemetry";
 import { useTelemetry } from "@/hooks/useTelemetry";
 
 const number = (value: number | undefined) =>
@@ -21,11 +21,11 @@ function Value({ label, value }: { label: string; value: React.ReactNode }) {
 function Indication({
   name,
   aspect,
-  requested,
+  description,
 }: {
   name: string;
   aspect: string;
-  requested: string;
+  description?: string;
 }) {
   const color =
     aspect === "AZUL"
@@ -40,7 +40,7 @@ function Indication({
         <span className="h-3 w-3 rounded-full" style={{ background: color }} />
         {aspect === "INDEFINIDO" ? "RETORNO INDEFINIDO" : aspect}
       </div>
-      <p className="mt-1 text-[10px] text-muted-foreground">Relé: {requested.toLowerCase()}</p>
+      {description ? <p className="mt-1 text-[10px] text-muted-foreground">{description}</p> : null}
     </div>
   );
 }
@@ -49,6 +49,7 @@ export function EquipmentDetails({ device }: { device: Equipment }) {
   const snapshot = useTelemetry();
   const online = equipmentOnline(device, snapshot);
   const data = device.data;
+  const actuation = data ? signalActuation(data.outputs) : null;
   return (
     <section
       aria-label={`Telemetria do equipamento ${device.token}`}
@@ -86,18 +87,22 @@ export function EquipmentDetails({ device }: { device: Equipment }) {
           atual.
         </p>
       ) : null}
-      {data ? (
+      {data && actuation ? (
         <>
           <div className="grid gap-2">
             <Indication
-              name={online ? "Principal · I8 / I9" : "Principal · último retorno"}
-              aspect={data.principal.aspect}
-              requested={data.principal.requestedAspect}
+              name={online ? "Principal · acionamento" : "Principal · último acionamento"}
+              aspect={actuation.aspect}
+              description={
+                actuation.forcedRed
+                  ? "Saída 2 = 1: prioridade de vermelho; Saída 1 efetiva = 0."
+                  : `Saída 2 = 0: segue Saída 1 = ${data.outputs["1"]}.`
+              }
             />
+            <Indication name="Principal · retorno I8 / I9" aspect={data.principal.aspect} />
             <Indication
               name={online ? "Repetidora · I14 / I15" : "Repetidora · último retorno"}
               aspect={data.repeater.aspect}
-              requested={data.repeater.requestedAspect}
             />
           </div>
           <div>
@@ -123,10 +128,14 @@ export function EquipmentDetails({ device }: { device: Equipment }) {
               Entradas e saídas
             </summary>
             <div className="mt-2">
-              <Value label="Saída 1 · relé da principal" value={data.outputs["1"]} />
+              <Value label="Saída 1 · valor recebido" value={data.outputs["1"]} />
+              <Value
+                label="Saída 1 · estado efetivo calculado"
+                value={actuation.effectiveOutput1}
+              />
               <Value label="I8 · retorno vermelho principal" value={data.inputs["8"]} />
               <Value label="I9 · retorno azul principal" value={data.inputs["9"]} />
-              <Value label="Saída 2 · relé da repetidora" value={data.outputs["2"]} />
+              <Value label="Saída 2 · prioridade de vermelho" value={data.outputs["2"]} />
               <Value label="I12 · auxiliar vermelho principal" value={data.inputs["12"]} />
               <Value label="I13 · auxiliar azul principal" value={data.inputs["13"]} />
               <Value label="I14 · vermelho repetidora" value={data.inputs["14"]} />
