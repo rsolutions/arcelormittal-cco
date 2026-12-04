@@ -4,14 +4,14 @@ Implantação na VPS `187.127.60.38` em 04/12/2026. O frontend continua conectad
 
 ## Uso no painel
 
-1. Abra **Equipamentos** no header.
-2. Escolha **Admin** ou **Superadmin** em Perfil de acesso e informe a senha do respectivo perfil.
+1. Entre na tela de login com sua conta individual.
+2. Use um usuário com papel **Admin** ou **Superadmin**.
 3. Abra **Identificar equipamentos**. O botão aparece somente após autenticação com um desses perfis.
 4. Selecione um token já recebido; a lista informa o endereço LoRa e o último recebimento.
 5. Escolha **Estação / pátio** e **Sinaleiro** e clique em **Salvar vínculo**.
 6. Use **Ver no mapa** ou clique no sinal para consultar os dados da controladora vinculada.
 
-O perfil Consulta/Operador visualiza a telemetria, mas não acessa as alterações. O seletor local de perfil da simulação não concede permissões no servidor. As permissões de cadastro são iguais para Admin e Superadmin nesta etapa; não há gerenciador de contas no frontend.
+O perfil Visualização consulta a telemetria sem alterar equipamentos. Admin e Superadmin mantêm os vínculos. Somente o Superadmin acessa o menu **Usuários** para cadastrar contas, redefinir senhas e alterar papéis. Veja [login e administração de usuários](AUTH.md).
 
 Cada token pode ocupar um sinaleiro por vez; cada sinaleiro pode receber uma controladora. Uma substituição desativa o vínculo anterior na mesma transação. Alterações são registradas com usuário, perfil, horário e estado anterior/novo. Uma revisão do cadastro impede sobrescrever silenciosamente uma alteração simultânea feita por outro administrador. Remover o vínculo mantém as mensagens históricas.
 
@@ -21,13 +21,9 @@ Os 27 sinaleiros disponíveis são derivados de `YARDS`/`SIGNALS` do mapa, pelo 
 
 ## Acessos privados
 
-| Perfil | Usuário web | Arquivo privado na VPS |
-|---|---|---|
-| Consulta / Operador | `cco-leitura` | `/root/cco-mqtt-access/leitura-painel.json` |
-| Admin | `painel-admin` | `/root/cco-mqtt-access/admin-painel.json` |
-| Superadmin | `painel-superadmin` | `/root/cco-mqtt-access/superadmin-painel.json` |
+O primeiro acesso Superadmin é entregue em `/root/cco-mqtt-access/superadmin-login.json`, fora do GitHub. As demais contas são criadas no menu **Usuários**. Os antigos acessos compartilhados `cco-leitura`, `painel-admin` e `painel-superadmin` foram substituídos e não autenticam na API atual.
 
-As senhas são distintas das contas SSH, MQTT e PostgreSQL. São geradas na VPS, não fazem parte do GitHub e não são incluídas no frontend. O painel mantém a credencial web apenas em memória durante a conexão; não usa URL, localStorage ou sessionStorage. Fechar/recarregar a página exige conectar novamente. O acesso usa HTTPS com certificado público válido para o IP, renovado pelo mecanismo existente. O token de oito caracteres identifica a placa e **não é uma senha de acesso**.
+As senhas de 8 a 21 caracteres são armazenadas como hash Argon2id. As consultas posteriores usam uma sessão aleatória, mantida apenas em memória e revogável pelo servidor. Fechar/recarregar a página exige conectar novamente. O acesso usa HTTPS com certificado público válido para o IP, renovado pelo mecanismo existente. O token de oito caracteres identifica a placa e **não é uma senha de acesso**.
 
 ## Leitura da mensagem
 
@@ -76,11 +72,11 @@ Somente os tokens com vínculo habilitado são retornados para a leitura operaci
 
 ## API
 
-Todas as rotas de dados exigem HTTP Basic sobre HTTPS, com credencial web do perfil correspondente. A resposta de consulta informa o perfil verificado pelo servidor. CORS permite clientes web com Authorization explícito; não há autenticação por cookies ou credenciais embutidas na URL.
+Todas as rotas de dados exigem uma sessão individual `Bearer` obtida no login por HTTPS. A resposta informa o perfil verificado pelo servidor. CORS permite clientes web com Authorization explícito; não há autenticação por cookies ou credenciais embutidas na URL. As rotas de login e usuários estão detalhadas em [AUTH.md](AUTH.md).
 
 | Método / rota | Permissão |
 |---|---|
-| `GET /api/v1/equipment` | Consulta, Admin, Superadmin |
+| `GET /api/v1/equipment` | Visualização, Admin, Superadmin |
 | `GET /api/v1/identification` | Admin, Superadmin |
 | `PUT /api/v1/bindings` | Admin, Superadmin |
 | `DELETE /api/v1/bindings` | Admin, Superadmin |
@@ -96,15 +92,15 @@ cco-db-status
 cco-db-recent --limit 10 --topic cco/testes/placa-001/telemetria
 ```
 
-Contas privadas do serviço: `/etc/cco-telemetry/access.json`, permissões 640, `root:cco-telemetry`. As cópias de entrega em `/root/cco-mqtt-access` são acessíveis somente por root. Backups diários do banco incluem projeção, fila e cadastros; a configuração privada de acesso deve ser protegida separadamente. Backup externo continua pendente.
+As contas individuais e sessões ficam no PostgreSQL. O arquivo privado do primeiro acesso em `/root/cco-mqtt-access` é acessível somente por root. O antigo `/etc/cco-telemetry/access.json` não é mais usado na autenticação. Backups diários incluem projeção, fila, usuários, hashes e cadastros; a entrega privada de acesso deve ser protegida separadamente. Backup externo continua pendente.
 
-Instalação em outra VPS preparada com o banco/broker: instalar Nginx e Gunicorn, enviar esta pasta sem arquivos de acesso, executar `install.py` e depois `migrate_identification.py`. O instalador inicial não é um atualizador: interrompe se já houver implantação. Gerar novamente `locations.json` com `npm run catalog` e aplicar a migração quando houver alteração na lista de pátios/sinaleiros. Em uma restauração, criar também o usuário/papel `cco-telemetry` antes de restaurar permissões.
+Instalação em outra VPS preparada com banco/broker: instalar Nginx, Gunicorn e `python3-argon2`, enviar esta pasta sem arquivos de acesso e executar `install.py --superadmin-email EMAIL_DO_RESPONSAVEL`. O instalador aplica as migrações. Não é um atualizador: interrompe se já houver implantação. Gerar novamente `locations.json` com `npm run catalog` e aplicar a migração quando houver mudança na lista de pátios/sinaleiros. Em uma restauração, criar também o usuário/papel `cco-telemetry` antes de restaurar permissões.
 
 ## Validação
 
 - Testes do protocolo: `python -m unittest discover -s backend/telemetry -p 'test_protocol.py'`.
 - Testes de mapa/projeção: `npm test`; verificação TypeScript e build de produção.
-- HTTP externo real: 401 sem credencial, 403 para Operador, Admin/Superadmin autorizados, revisão antiga 409 e local/token desconhecidos 400.
+- HTTP externo real: 401 sem sessão, 403 para Visualização, Admin/Superadmin autorizados, revisão antiga 409 e local/token desconhecidos 400.
 - Cadastro e remoção persistidos na VPS, com auditoria e restauração dos vínculos iniciais após os testes.
 - Teste visual no desktop e celular: autenticação, tokens descobertos, escolha de pátio/sinaleiro, atualização do mapa e remoção do vínculo.
 - Token FFFFFFFF permaneceu vinculado a MOKRA/1E ao final. Os registros mais recentes recebidos eram de 30/11/2026; sua condição é indicada como desatualizada.

@@ -22,7 +22,7 @@ export function DetailPanel({
   onSelect: (selection: SelectedObject) => void;
   onLocate: (selection: SelectedObject) => void;
 }) {
-  const canCommand = accessLevel !== "OPERADOR";
+  const canCommand = accessLevel === "ADMINISTRADOR" || accessLevel === "SUPERADMIN";
 
   return (
     <aside className="flex h-full w-full min-h-0 flex-col border-l border-border bg-surface">
@@ -301,7 +301,7 @@ function SwitchDetails({
       </button>
       {!canCommand ? (
         <p className="font-mono text-[9px] tracking-wider text-muted-foreground uppercase">
-          Perfil OPERADOR não possui permissão de comando
+          Seu perfil permite apenas visualização
         </p>
       ) : null}
     </div>

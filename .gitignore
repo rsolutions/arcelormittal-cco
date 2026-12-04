@@ -24,6 +24,7 @@ backend/**/access.json
 backend/**/leitura-painel.json
 **/admin-painel.json
 **/superadmin-painel.json
+**/superadmin-login.json
 
 # Wrangler / Cloudflare
 .wrangler/

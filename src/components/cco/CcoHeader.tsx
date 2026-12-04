@@ -1,11 +1,16 @@
 import { Link } from "@tanstack/react-router";
-import { Radio, ServerCog, Database, Cpu, TrainFront } from "lucide-react";
+import { Radio, ServerCog, Database, Cpu, TrainFront, LogOut } from "lucide-react";
 import { formatClock, formatDate } from "@/lib/cco/geometry";
-import type { AccessLevel, Alarm, Connectivity, SelectedObject, Signal } from "@/lib/cco/types";
+import type { Alarm, Connectivity, SelectedObject, Signal } from "@/lib/cco/types";
 import { useHydrated } from "@/hooks/useCco";
 import { AlertsDialog } from "./AlertsDialog";
 import { EquipmentDialog } from "./EquipmentDialog";
 import { useTelemetry } from "@/hooks/useTelemetry";
+import { useAuth } from "@/hooks/useAuth";
+import { ROLE_LABELS } from "@/lib/auth";
+import { authService } from "@/services/authService";
+import { UsersDialog } from "@/components/auth/UsersDialog";
+import { PasswordDialog } from "@/components/auth/PasswordDialog";
 
 const statusColor: Record<string, string> = {
   ONLINE: "var(--state-clear)",
@@ -19,9 +24,6 @@ const statusColor: Record<string, string> = {
 export function CcoHeader({
   connectivity,
   clock,
-  operator,
-  accessLevel,
-  onAccessLevelChange,
   criticalAlarms,
   alarms,
   onSelectAlert,
@@ -29,9 +31,6 @@ export function CcoHeader({
 }: {
   connectivity: Connectivity;
   clock: number;
-  operator: string;
-  accessLevel: AccessLevel;
-  onAccessLevelChange: (level: AccessLevel) => void;
   criticalAlarms: number;
   alarms: Alarm[];
   onSelectAlert: (selection: SelectedObject) => void;
@@ -39,6 +38,7 @@ export function CcoHeader({
 }) {
   const hydrated = useHydrated();
   const telemetry = useTelemetry();
+  const { user } = useAuth();
   const operationStatus =
     criticalAlarms > 0
       ? { label: "OPERAÇÃO EM ATENÇÃO", color: "var(--state-danger)" }
@@ -105,6 +105,7 @@ export function CcoHeader({
 
       <div className="flex w-full flex-wrap items-center justify-between gap-2 xl:ml-auto xl:w-auto xl:gap-4">
         <EquipmentDialog signals={signals} onSelect={onSelectAlert} />
+        <UsersDialog />
         <AlertsDialog alarms={alarms} onSelect={onSelectAlert} />
         <Link
           to="/historico"
@@ -113,19 +114,25 @@ export function CcoHeader({
           Histórico (F4)
         </Link>
         <div className="text-right">
-          <p className="font-mono text-[11px] text-foreground">{telemetry.username ?? operator}</p>
-          <select
-            aria-label="Nível de acesso"
-            value={telemetry.role ?? accessLevel}
-            disabled={telemetry.role !== null}
-            onChange={(e) => onAccessLevelChange(e.target.value as AccessLevel)}
-            className="mt-0.5 rounded border border-border bg-surface-2 px-1.5 py-0.5 font-mono text-[10px] tracking-wider text-muted-foreground uppercase"
+          <p
+            className="max-w-56 truncate font-mono text-[11px] text-foreground"
+            title={user?.email}
           >
-            <option value="OPERADOR">Operador</option>
-            <option value="SUPERVISOR">Supervisor</option>
-            <option value="ADMINISTRADOR">Administrador</option>
-            <option value="SUPERADMIN">Superadmin</option>
-          </select>
+            {user?.name}
+          </p>
+          <p className="font-mono text-[9px] text-muted-foreground">
+            {user ? ROLE_LABELS[user.role] : ""}
+          </p>
+          <div className="mt-1 flex flex-wrap justify-end gap-2">
+            <PasswordDialog />
+            <button
+              type="button"
+              onClick={() => void authService.logout()}
+              className="flex items-center gap-1 rounded border border-border px-2 py-1 text-[10px] text-muted-foreground"
+            >
+              <LogOut className="h-3 w-3" /> Sair
+            </button>
+          </div>
         </div>
       </div>
     </header>

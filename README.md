@@ -1,5 +1,7 @@
 # RailSight CCO
 
+Login individual obrigatório e administração de usuários pelo Superadmin implantados em 04/12/2026. Consulte [acesso, papéis e política de senhas](backend/telemetry/AUTH.md). Credenciais de provisionamento são entregues separadamente do repositório.
+
 Atualização em 04/12/2026: leitura real por token e menu de identificação de equipamentos para Admin/Superadmin, com vínculos persistidos na VPS. Consulte [operação, protocolo e implantação](backend/telemetry/README.md). O token inicial FFFFFFFF/101 está vinculado a MOKRA/1E; os demais sinais continuam em simulação. Credenciais não fazem parte do repositório.
 
 DESENVOLVIMENTO DE PAINEL SINÓTICO FERROVIÁRIO — CCO

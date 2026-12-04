@@ -1,9 +1,8 @@
 """Root-only deployment; generate credentials on the server, never in Git."""
-import json
+import argparse
 import os
 from pathlib import Path
 import pwd
-import secrets
 import shutil
 import subprocess
 
@@ -14,6 +13,9 @@ def run(args, **kwargs):
 
 assert os.geteuid() == 0
 os.umask(0o077)
+parser = argparse.ArgumentParser()
+parser.add_argument('--superadmin-email',required=True)
+args = parser.parse_args()
 base = Path(__file__).resolve().parent
 assert not Path('/opt/cco-telemetry').exists(), 'Review existing deployment before upgrading'
 run(['useradd', '--system', '--user-group', '--home-dir', '/var/lib/cco-telemetry',
@@ -22,22 +24,13 @@ account = pwd.getpwnam('cco-telemetry')
 target = Path('/opt/cco-telemetry')
 target.mkdir(mode=0o755)
 target.chmod(0o755)
-for name in ('service.py', 'protocol.py'):
+for name in ('service.py', 'protocol.py', 'auth.py'):
     shutil.copyfile(base / name, target / name)
     (target / name).chmod(0o644)
 config_dir = Path('/etc/cco-telemetry')
 config_dir.mkdir(mode=0o750)
 os.chown(config_dir, 0, account.pw_gid)
 config_dir.chmod(0o750)
-config = {'endpoint': 'https://187.127.60.38/api/v1/equipment',
-          'username': 'cco-leitura', 'password': secrets.token_urlsafe(30)}
-path = config_dir / 'access.json'
-path.write_text(json.dumps(config, indent=2)+'\n')
-os.chown(path, 0, account.pw_gid)
-path.chmod(0o640)
-copy = Path('/root/cco-mqtt-access/leitura-painel.json')
-copy.write_text(json.dumps(config, indent=2)+'\n')
-copy.chmod(0o600)
 sql = '''CREATE ROLE "cco-telemetry" LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION;
 GRANT CONNECT ON DATABASE cco TO "cco-telemetry";
 ALTER ROLE "cco-telemetry" SET statement_timeout='5s';
@@ -121,10 +114,12 @@ server {
  ssl_certificate_key /etc/mosquitto/certs/server.key;
  ssl_protocols TLSv1.2 TLSv1.3;
  client_max_body_size 1k;
- location = /api/v1/equipment {
+ location ^~ /api/v1/ {
    limit_req zone=cco_api burst=20 nodelay;
    limit_req_status 429;
    proxy_pass http://127.0.0.1:8081;
+   proxy_set_header X-Real-IP $remote_addr;
+   proxy_set_header X-Forwarded-For $remote_addr;
    proxy_connect_timeout 5s;
    proxy_read_timeout 10s;
  }
@@ -137,6 +132,8 @@ if default.is_symlink():
     default.unlink()
 (Path('/etc/nginx/sites-enabled') / 'cco-telemetry').symlink_to(site)
 run(['nginx','-t'])
+run(['python3',str(base/'migrate_identification.py')])
+run(['python3',str(base/'migrate_auth.py'),'--email',args.superadmin_email])
 hook = Path('/etc/letsencrypt/renewal-hooks/deploy/cco-mqtt')
 backup = Path('/root/cco-mqtt-backup/cco-mqtt-before-api-hook')
 shutil.copyfile(hook, backup)
@@ -147,4 +144,4 @@ run(['systemctl','unmask','nginx.service'])
 run(['systemctl','daemon-reload'])
 run(['systemctl','enable','--now','cco-telemetry','nginx'])
 run(['ufw','allow','443/tcp','comment','CCO read-only HTTPS API'])
-print('API deployed. Private read access: /root/cco-mqtt-access/leitura-painel.json')
+print('API deployed. Initial login: /root/cco-mqtt-access/superadmin-login.json')

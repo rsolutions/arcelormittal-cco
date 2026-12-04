@@ -45,7 +45,7 @@ export const equipmentResponseSchema = z.object({
   latestRejection: z.object({ received_at: z.string(), reason: z.string() }).nullable(),
   user: z.object({
     username: z.string(),
-    role: z.enum(["OPERADOR", "ADMINISTRADOR", "SUPERADMIN"]),
+    role: z.enum(["VISUALIZADOR", "OPERADOR", "ADMINISTRADOR", "SUPERADMIN"]),
   }),
 });
 export const identificationSchema = z.object({
@@ -97,7 +97,7 @@ export interface TelemetrySnapshot {
   updatedAt: number | null;
   message: string | null;
   pendingDecodes: number;
-  role: "OPERADOR" | "ADMINISTRADOR" | "SUPERADMIN" | null;
+  role: "VISUALIZADOR" | "OPERADOR" | "ADMINISTRADOR" | "SUPERADMIN" | null;
   username: string | null;
 }
 

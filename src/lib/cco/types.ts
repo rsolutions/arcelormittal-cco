@@ -26,7 +26,8 @@ export type TrainStatus = "EM_CIRCULACAO" | "PARADO" | "EM_ESTACAO" | "ATRASADO"
 
 export type AlarmSeverity = "CRITICO" | "ALTO" | "MEDIO" | "INFO";
 
-export type AccessLevel = "OPERADOR" | "SUPERVISOR" | "ADMINISTRADOR" | "SUPERADMIN";
+export type AccessLevel =
+  "VISUALIZADOR" | "OPERADOR" | "SUPERVISOR" | "ADMINISTRADOR" | "SUPERADMIN";
 
 export type ViewMode = "OPERACIONAL" | "INFRAESTRUTURA" | "ALARMES";
 

@@ -3,8 +3,8 @@ import {
   identificationSchema,
   type TelemetrySnapshot,
 } from "@/lib/cco/telemetry";
+import { apiRequest } from "./api";
 
-export const DEFAULT_TELEMETRY_ENDPOINT = "https://187.127.60.38/api/v1/equipment";
 let snapshot: TelemetrySnapshot = {
   status: "DISCONNECTED",
   devices: [],
@@ -15,8 +15,7 @@ let snapshot: TelemetrySnapshot = {
   username: null,
 };
 const listeners = new Set<() => void>();
-let authorization = "";
-let endpoint = DEFAULT_TELEMETRY_ENDPOINT;
+let running = false;
 let generation = 0;
 let timer: ReturnType<typeof setTimeout> | null = null;
 let activeRequest: AbortController | null = null;
@@ -31,26 +30,9 @@ async function poll(epoch: number) {
   activeRequest = controller;
   const timeout = setTimeout(() => controller.abort(), 8000);
   try {
-    const response = await fetch(endpoint, {
-      headers: { Authorization: authorization },
-      signal: controller.signal,
-      cache: "no-store",
-      credentials: "omit",
-      redirect: "error",
-    });
-    if (epoch !== generation) return;
-    if (response.status === 401) {
-      authorization = "";
-      update({
-        status: "ERROR",
-        role: null,
-        username: null,
-        message: "Usuário ou senha inválidos.",
-      });
-      return;
-    }
-    if (!response.ok) throw new Error("Não foi possível consultar os equipamentos.");
-    const result = equipmentResponseSchema.parse(await response.json());
+    const result = equipmentResponseSchema.parse(
+      await apiRequest("equipment", { signal: controller.signal }),
+    );
     if (epoch !== generation) return;
     update({
       status: "CONNECTED",
@@ -70,29 +52,12 @@ async function poll(epoch: number) {
       });
   } finally {
     clearTimeout(timeout);
-    if (epoch === generation && authorization) timer = setTimeout(() => void poll(epoch), 10000);
+    if (epoch === generation && running) timer = setTimeout(() => void poll(epoch), 10000);
   }
 }
 
 async function administration(path: string, method = "GET", body?: unknown) {
-  if (!authorization) throw new Error("Conecte com um perfil Admin ou Superadmin.");
-  const response = await fetch(new URL(path, endpoint), {
-    method,
-    headers: { Authorization: authorization, "Content-Type": "application/json" },
-    ...(body ? { body: JSON.stringify(body) } : {}),
-    credentials: "omit",
-    cache: "no-store",
-    redirect: "error",
-    signal: AbortSignal.timeout(10000),
-  });
-  const result = await response.json();
-  if (!response.ok) {
-    if (response.status === 401) update({ role: null, username: null, status: "ERROR" });
-    throw new Error(
-      typeof result?.error === "string" ? result.error : "Não foi possível salvar o cadastro.",
-    );
-  }
-  return identificationSchema.parse(result);
+  return identificationSchema.parse(await apiRequest(path, { method, ...(body ? { body } : {}) }));
 }
 
 export const telemetryService = {
@@ -103,22 +68,17 @@ export const telemetryService = {
     };
   },
   getSnapshot: () => snapshot,
-  connect(password: string, username = "cco-leitura", url = DEFAULT_TELEMETRY_ENDPOINT) {
-    const parsed = new URL(url);
-    if (parsed.protocol !== "https:" || parsed.username || parsed.password)
-      throw new Error("Informe um endereço HTTPS válido.");
-    this.disconnect();
-    endpoint = parsed.href;
-    // Web credentials stay in memory; roles are verified by the backend.
-    authorization = `Basic ${btoa(`${username}:${password}`)}`;
+  start() {
+    if (running) return;
+    running = true;
     update({ status: "LOADING", message: null });
     void poll(generation);
   },
-  disconnect() {
+  stop() {
+    running = false;
     generation += 1;
     if (timer) clearTimeout(timer);
     activeRequest?.abort();
-    authorization = "";
     update({
       status: "DISCONNECTED",
       devices: [],
@@ -130,6 +90,7 @@ export const telemetryService = {
     });
   },
   async refresh() {
+    if (!running) return;
     generation += 1;
     if (timer) clearTimeout(timer);
     activeRequest?.abort();

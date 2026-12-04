@@ -1,11 +1,7 @@
 """Durable decode outbox worker and read-only, authenticated WSGI API."""
-import base64
 from datetime import datetime, timezone
-import hmac
 import json
 import logging
-import os
-from pathlib import Path
 import threading
 import time
 
@@ -13,10 +9,10 @@ import psycopg
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 from protocol import decode, InvalidFrame
+import auth
 
 LOG = logging.getLogger('cco-telemetry')
 DSN = 'dbname=cco user=cco-telemetry host=/var/run/postgresql'
-CONFIG = json.loads(Path(os.environ.get('CCO_API_CONFIG', '/etc/cco-telemetry/access.json')).read_text())
 
 
 def connect():
@@ -63,6 +59,8 @@ def worker():
                 # Projection follows the existing twelve-month raw-history policy.
                 for table in ('device_latest', 'decode_rejections', 'decode_queue'):
                     conn.execute(f"DELETE FROM telemetry.{table} WHERE received_at < now()-interval '12 months'")
+                conn.execute('DELETE FROM telemetry.app_sessions WHERE expires_at<=now()')
+                conn.execute("DELETE FROM telemetry.login_throttle WHERE window_started<now()-interval '2 days'")
                 last_cleanup = time.monotonic()
             delay = 1
             time.sleep(.05 if count == 100 else 2)
@@ -121,9 +119,8 @@ def identification(conn):
     return {'revision':revision,'locations':locations,'bindings':bindings,'observedTokens':observed,'audit':audit}
 
 
-class ApiError(Exception):
-    def __init__(self,status,message):
-        self.status,self.message=status,message
+class ApiError(auth.AuthError):
+    pass
 
 
 def change_binding(conn, account, body, remove=False):
@@ -169,35 +166,57 @@ def change_binding(conn, account, body, remove=False):
     return identification(conn)
 
 
-def authorized(environ):
+def read_json(environ):
+    if environ.get('CONTENT_TYPE','').split(';')[0]!='application/json':
+        raise ApiError('415 Unsupported Media Type','Envie os dados em JSON')
     try:
-        scheme, value = environ.get('HTTP_AUTHORIZATION', '').split(' ', 1)
-        if scheme.lower() != 'basic':
-            return False
-        user, password = base64.b64decode(value, validate=True).decode().split(':', 1)
-        accounts=CONFIG.get('accounts',[{**CONFIG,'role':'OPERADOR'}])
-        for account in accounts:
-            if (hmac.compare_digest(user.encode(), account['username'].encode())
-                and hmac.compare_digest(password.encode(), account['password'].encode())):
-                return account
-        return None
-    except (ValueError, UnicodeError):
-        return None
+        size=int(environ.get('CONTENT_LENGTH','0'))
+        if not 0<size<=4096: raise ValueError()
+        result=json.loads(environ['wsgi.input'].read(size))
+        if not isinstance(result,dict): raise ValueError()
+        return result
+    except (ValueError,UnicodeError):
+        raise ApiError('400 Bad Request','Dados inválidos')
 
 
 def application(environ, start_response):
     headers = [('Content-Type', 'application/json; charset=utf-8'), ('Cache-Control', 'no-store'),
                ('Access-Control-Allow-Origin', '*'), ('Access-Control-Allow-Headers', 'Authorization, Content-Type'),
-               ('Access-Control-Allow-Methods', 'GET, PUT, DELETE, OPTIONS'), ('X-Content-Type-Options', 'nosniff')]
+               ('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS'), ('X-Content-Type-Options', 'nosniff')]
     if environ['REQUEST_METHOD'] == 'OPTIONS':
         start_response('204 No Content', headers)
         return [b'']
     try:
-        account=authorized(environ)
-        if not account:
-            raise ApiError('401 Unauthorized','Acesso não autorizado')
         path,method=environ.get('PATH_INFO'),environ['REQUEST_METHOD']
-        if path=='/api/v1/equipment' and method=='GET':
+        ip=environ.get('HTTP_X_REAL_IP',environ.get('REMOTE_ADDR','unknown'))
+        if path=='/api/v1/auth/login' and method=='POST':
+            with connect() as conn:
+                body=auth.login(conn,read_json(environ),ip)
+            status='200 OK'
+            start_response(status,headers)
+            return [json.dumps(body,default=lambda v:v.isoformat(),ensure_ascii=False).encode()]
+        with connect() as conn:
+            account=auth.authenticate(conn,environ.get('HTTP_AUTHORIZATION',''))
+        if not account:
+            raise ApiError('401 Unauthorized','Sua sessão expirou. Entre novamente.')
+        if path=='/api/v1/auth/me' and method=='GET':
+            body={'user':account['public']}
+        elif path=='/api/v1/auth/logout' and method=='POST':
+            with connect() as conn:
+                conn.execute('DELETE FROM telemetry.app_sessions WHERE token_hash=%s',(account['sessionHash'],))
+            body={'loggedOut':True}
+        elif path=='/api/v1/auth/password' and method=='PUT':
+            with connect() as conn:
+                body=auth.own_password(conn,account,read_json(environ),ip)
+        elif path in ('/api/v1/users','/api/v1/users/reset-password'):
+            auth.require_super(account)
+            with connect() as conn:
+                if path=='/api/v1/users' and method=='GET': body=auth.list_users(conn,account)
+                elif path=='/api/v1/users' and method=='POST': body=auth.create_user(conn,account,read_json(environ))
+                elif path=='/api/v1/users' and method=='PUT': body=auth.update_user(conn,account,read_json(environ))
+                elif path=='/api/v1/users/reset-password' and method=='POST': body=auth.reset_password(conn,account,read_json(environ))
+                else: raise ApiError('405 Method Not Allowed','Método não permitido')
+        elif path=='/api/v1/equipment' and method=='GET':
             body=equipment(account)
         elif path in ('/api/v1/identification','/api/v1/bindings'):
             if account['role'] not in ('ADMINISTRADOR','SUPERADMIN'):
@@ -206,16 +225,7 @@ def application(environ, start_response):
                 if path=='/api/v1/identification' and method=='GET':
                     body=identification(conn)
                 elif path=='/api/v1/bindings' and method in ('PUT','DELETE'):
-                    if environ.get('CONTENT_TYPE','').split(';')[0]!='application/json':
-                        raise ApiError('415 Unsupported Media Type','Envie os dados em JSON')
-                    try:
-                        size=int(environ.get('CONTENT_LENGTH','0'))
-                        if not 0<size<=4096: raise ValueError()
-                        payload=json.loads(environ['wsgi.input'].read(size))
-                        if not isinstance(payload,dict): raise ValueError()
-                    except (ValueError,UnicodeError):
-                        raise ApiError('400 Bad Request','Dados inválidos')
-                    body=change_binding(conn,account,payload,remove=method=='DELETE')
+                    body=change_binding(conn,account,read_json(environ),remove=method=='DELETE')
                 else:
                     raise ApiError('405 Method Not Allowed','Método não permitido')
         elif path=='/api/v1/equipment':
@@ -223,7 +233,7 @@ def application(environ, start_response):
         else:
             raise ApiError('404 Not Found','Recurso não encontrado')
         status='200 OK'
-    except ApiError as error:
+    except auth.AuthError as error:
         status,body=error.status,{'error':error.message}
     except Exception:
         LOG.exception('API unavailable')

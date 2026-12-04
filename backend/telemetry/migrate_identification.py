@@ -2,31 +2,11 @@
 import json
 import os
 from pathlib import Path
-import secrets
 import subprocess
 
 assert os.geteuid() == 0
 os.umask(0o077)
 base = Path(__file__).resolve().parent
-access = Path('/etc/cco-telemetry/access.json')
-config = json.loads(access.read_text())
-if 'accounts' not in config:
-    config['accounts'] = [{'username':config['username'],'password':config['password'],'role':'OPERADOR'}]
-for username, role, filename in [('painel-admin','ADMINISTRADOR','admin-painel.json'),
-                                  ('painel-superadmin','SUPERADMIN','superadmin-painel.json')]:
-    account = next((a for a in config['accounts'] if a['username']==username), None)
-    if account is None:
-        account = {'username':username,'role':role,'password':secrets.token_urlsafe(30)}
-        config['accounts'].append(account)
-    private = Path('/root/cco-mqtt-access') / filename
-    private.write_text(json.dumps({'endpoint':config['endpoint'], **account},indent=2)+'\n')
-    private.chmod(0o600)
-temporary=access.with_suffix('.candidate')
-temporary.write_text(json.dumps(config,indent=2)+'\n')
-stat=access.stat()
-os.chown(temporary,stat.st_uid,stat.st_gid)
-temporary.chmod(0o640)
-os.replace(temporary,access)
 sql='''CREATE TABLE IF NOT EXISTS telemetry.equipment_locations (
  yard_id text NOT NULL, yard_name text NOT NULL, signal_label text NOT NULL,
  signal_id text NOT NULL UNIQUE, PRIMARY KEY(yard_id,signal_label));
@@ -60,5 +40,6 @@ site=Path('/etc/nginx/sites-available/cco-telemetry')
 site.write_text(site.read_text().replace('location = /api/v1/equipment {','location ^~ /api/v1/ {'))
 site.chmod(0o644)
 subprocess.run(['nginx','-t'],check=True)
-subprocess.run(['systemctl','reload','nginx'],check=True)
-print('Identification schema and roles ready; private login files remain under /root/cco-mqtt-access.')
+if subprocess.run(['systemctl','is-active','--quiet','nginx']).returncode==0:
+    subprocess.run(['systemctl','reload','nginx'],check=True)
+print('Identification schema and location catalog ready.')

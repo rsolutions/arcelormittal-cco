@@ -5,10 +5,10 @@ import { DetailPanel } from "@/components/cco/DetailPanel";
 import { RailwayMap, type MapFilters } from "@/components/cco/RailwayMap";
 import { BootScreen } from "@/components/cco/BootScreen";
 import { useCco, useHydrated } from "@/hooks/useCco";
-import { useTelemetry } from "@/hooks/useTelemetry";
+import { useAuth } from "@/hooks/useAuth";
 import { locateObject } from "@/lib/cco/locate";
 import { projectSchematicPoint } from "@/lib/cco/schematic-layout";
-import type { AccessLevel, SelectedObject } from "@/lib/cco/types";
+import type { SelectedObject } from "@/lib/cco/types";
 import { DEFAULT_VIEWPORT, centerOn, zoomViewport, type Viewport } from "@/lib/cco/viewport";
 
 const TITLE = "Painel Sinótico CCO — ArcelorMittal Libéria";
@@ -41,12 +41,11 @@ const INITIAL_FILTERS: MapFilters = {
 
 function CcoPanel() {
   const state = useCco();
-  const telemetry = useTelemetry();
+  const { user } = useAuth();
   const hydrated = useHydrated();
   const navigate = useNavigate();
   const [selected, setSelected] = useState<SelectedObject | null>(null);
   const [viewport, setViewport] = useState<Viewport>(DEFAULT_VIEWPORT);
-  const [accessLevel, setAccessLevel] = useState<AccessLevel>("ADMINISTRADOR");
 
   const focus = useCallback(
     (selection: SelectedObject) => {
@@ -106,9 +105,6 @@ function CcoPanel() {
       <CcoHeader
         connectivity={state.connectivity}
         clock={state.clock}
-        operator="ADMIN"
-        accessLevel={accessLevel}
-        onAccessLevelChange={setAccessLevel}
         criticalAlarms={state.kpis.criticalAlarms}
         alarms={state.alarms}
         onSelectAlert={selectAndFocus}
@@ -141,7 +137,7 @@ function CcoPanel() {
               <DetailPanel
                 state={state}
                 selected={selected}
-                accessLevel={telemetry.role ?? accessLevel}
+                accessLevel={user?.role ?? "VISUALIZADOR"}
                 onClose={() => setSelected(null)}
                 onSelect={setSelected}
                 onLocate={focus}

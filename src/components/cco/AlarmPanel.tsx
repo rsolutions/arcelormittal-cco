@@ -3,6 +3,7 @@ import { useMemo, useState } from "react";
 import { formatClock, formatDate } from "@/lib/cco/geometry";
 import type { Alarm, AlarmSeverity } from "@/lib/cco/types";
 import { alarmService } from "@/services";
+import { useAuth } from "@/hooks/useAuth";
 import { severityColor, severityLabel } from "./map/palette";
 
 type SortMode = "SEVERIDADE" | "RECENTES";
@@ -18,6 +19,8 @@ export function AlarmPanel({
   onSelectAlarm: (alarm: Alarm) => void;
   selectedId?: string | null;
 }) {
+  const { user } = useAuth();
+  const canControl = user?.role === "ADMINISTRADOR" || user?.role === "SUPERADMIN";
   const [severity, setSeverity] = useState<AlarmSeverity | "TODOS">("TODOS");
   const [sort, setSort] = useState<SortMode>("RECENTES");
   const [status, setStatus] = useState<"TODOS" | "ATIVOS" | "RESOLVIDOS">("TODOS");
@@ -148,7 +151,7 @@ export function AlarmPanel({
                     onClick={() => onLocate(alarm)}
                     icon={<Crosshair className="h-3 w-3" />}
                   />
-                  {!alarm.id.startsWith("MQTT-") ? (
+                  {canControl && !alarm.id.startsWith("MQTT-") ? (
                     <>
                       <IconAction
                         label={alarm.acknowledged ? "Reconhecido" : "Reconhecer alarme"}
