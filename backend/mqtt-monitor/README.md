@@ -36,7 +36,9 @@ O comando anterior `cco-mqtt-monitor` continua apresentando os **payloads comple
 | TCP_DATA_UNALIGNED | Captura começou no meio de um fluxo; a identificação dos pacotes aguarda um limite seguro |
 | MONITOR_STATUS | Estatísticas a cada minuto; perdas de captura são informadas em packet_capture_dropped |
 
-O tamanho registrado é o pacote MQTT completo, incluindo seus cabeçalhos. Um PUBLISH recebido pelo broker não comprova, por si só, aceitação/autorização nem gravação no banco. Conferir o PUBACK correspondente e os serviços de armazenamento. Senhas, Will e payloads de aplicação nunca são incluídos nos registros desse monitor. Não são gerados arquivos de captura de rede.
+O tamanho registrado é o pacote MQTT completo, incluindo seus cabeçalhos. Um PUBLISH recebido pelo broker não comprova, por si só, aceitação/autorização nem gravação no banco. Conferir os serviços de armazenamento e, em QoS 1, o PUBACK correspondente. Senhas, Will e payloads de aplicação nunca são incluídos nos registros desse monitor. Não são gerados arquivos de captura de rede.
+
+**QoS atual da VPS (09/12/2026):** os listeners 1883 e 8883 usam `max_qos 0`, conforme solicitado. A placa deve publicar com QoS 0; o broker não converte publicações QoS 1/2 para QoS 0 e desconecta clientes que excedem esse limite. MQTT 5 informa `MaximumQoS=0` no CONNACK. Publicações QoS 0 não geram PUBACK nem confirmação MQTT de entrega; verificar sua chegada no monitor de payloads e no armazenamento. O comando `cco-mqtt-monitor` usa QoS 0, e os consumidores recebem mensagens nesse nível. A política pode ser validada com `mosquitto -c /etc/mosquitto/mosquitto.conf --test-config`; alterar `max_qos` exige reiniciar o broker.
 
 Uma substituição de sessão também pode acontecer após perda silenciosa de rede, quando o cliente reconecta antes de o broker expirar a conexão anterior. O evento sozinho não distingue essa situação de duas placas ou duas instâncias MQTT usando o mesmo ID. Confirmar com logs de inicialização, Wi-Fi, instância MQTT e publicação do firmware.
 
