@@ -1,0 +1,32 @@
+[Unit]
+Description=CCO MQTT 1883 client connection and traffic monitor
+After=mosquitto.service
+Wants=mosquitto.service
+
+[Service]
+Type=simple
+User=cco-mqtt-monitor
+Group=cco-mqtt-monitor
+SupplementaryGroups=systemd-journal
+ExecStart=/usr/bin/python3 -u /opt/cco-mqtt-monitor/watch.py
+Restart=on-failure
+RestartSec=3
+AmbientCapabilities=CAP_NET_RAW
+CapabilityBoundingSet=CAP_NET_RAW
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+RestrictAddressFamilies=AF_PACKET AF_INET AF_UNIX AF_NETLINK
+MemoryMax=96M
+CPUQuota=10%
+TasksMax=12
+UMask=0077
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=cco-mqtt-client-monitor
+LogRateLimitIntervalSec=30s
+LogRateLimitBurst=1000
+
+[Install]
+WantedBy=multi-user.target

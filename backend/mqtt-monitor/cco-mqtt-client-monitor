@@ -1,0 +1,2 @@
+#!/bin/sh
+exec /usr/bin/python3 /opt/cco-mqtt-monitor/client_monitor.py "$@"

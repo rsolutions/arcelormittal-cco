@@ -98,6 +98,16 @@ PUT recebe `token`, `yardId`, `signalLabel` e `expectedRevision`. DELETE recebe 
 
 ## Operação por SSH
 
+Para acompanhar tentativas de conexão, client_id, manutenção da conexão, tópicos publicados e confirmações da porta 1883, use o [monitor passivo de clientes MQTT](../mqtt-monitor/README.md):
+
+```sh
+cco-mqtt-client-monitor
+cco-mqtt-client-monitor ctl-100
+cco-mqtt-client-monitor ctl-100 --since today --once
+```
+
+Esse serviço inicia com a VPS e guarda metadados no journal, sem senhas ou payloads. O comando `cco-mqtt-monitor` permanece disponível para ver o conteúdo completo dos tópicos de testes.
+
 ```sh
 systemctl status cco-telemetry nginx --no-pager
 journalctl -u cco-telemetry -f
