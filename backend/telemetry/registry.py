@@ -1,0 +1,97 @@
+"""Atomic principal/repeater bindings scoped to an operational yard and signal."""
+from psycopg.types.json import Jsonb
+from auth import AuthError
+
+COLUMNS = '''token,name,yard_id AS "yardId",signal_label AS "signalLabel",
+ equipment_role AS "equipmentRole",has_repeater AS "hasRepeater",
+ repeater_for_token AS "repeaterForToken",enabled'''
+
+
+def bindings(conn):
+    return conn.execute('SELECT '+COLUMNS+' FROM telemetry.device_registry WHERE enabled ORDER BY name,token').fetchall()
+
+
+def reset_parent(conn, token):
+    if token:
+        conn.execute('''UPDATE telemetry.device_registry SET has_repeater=false
+          WHERE token=%s AND equipment_role='PRINCIPAL' AND NOT EXISTS
+          (SELECT 1 FROM telemetry.device_registry c WHERE c.enabled AND c.repeater_for_token=%s)''', (token, token))
+
+
+def disable(conn, token):
+    conn.execute('''UPDATE telemetry.device_registry SET enabled=false
+      WHERE token=%s OR repeater_for_token=%s''', (token, token))
+
+
+def change(conn, account, body, remove=False):
+    if account['role'] not in ('ADMINISTRADOR', 'SUPERADMIN'):
+        raise AuthError('403 Forbidden', 'Seu perfil permite apenas visualização')
+    token, revision = body.get('token'), body.get('expectedRevision')
+    if not isinstance(token, str) or len(token) != 8 or type(revision) is not int:
+        raise AuthError('400 Bad Request', 'Token ou revisão inválidos')
+    with conn.transaction():
+        current = conn.execute('SELECT revision FROM telemetry.binding_revision WHERE singleton FOR UPDATE').fetchone()['revision']
+        if revision != current:
+            raise AuthError('409 Conflict', 'O cadastro mudou. Atualize a lista antes de salvar novamente.')
+        before = {'bindings': bindings(conn)}
+        old = conn.execute('SELECT '+COLUMNS+' FROM telemetry.device_registry WHERE token=%s', (token,)).fetchone()
+        old_parent = old['repeaterForToken'] if old else None
+        children = conn.execute('''SELECT token FROM telemetry.device_registry
+          WHERE enabled AND repeater_for_token=%s''', (token,)).fetchall()
+        if remove:
+            if not old or not old['enabled']:
+                raise AuthError('404 Not Found', 'Este equipamento não tem vínculo ativo')
+            disable(conn, token)
+            reset_parent(conn, old_parent)
+        else:
+            role = body.get('equipmentRole', old['equipmentRole'] if old else 'PRINCIPAL')
+            has_repeater = body.get('hasRepeater', old['hasRepeater'] if old else False)
+            parent = body.get('repeaterForToken', old_parent)
+            yard, signal = body.get('yardId'), body.get('signalLabel')
+            if role not in ('PRINCIPAL', 'REPETIDORA') or type(has_repeater) is not bool:
+                raise AuthError('400 Bad Request', 'Função ou configuração da repetidora inválida')
+            if not isinstance(yard, str) or not isinstance(signal, str):
+                raise AuthError('400 Bad Request', 'Selecione estação e sinaleiro')
+            if not conn.execute('SELECT 1 FROM telemetry.device_latest WHERE token=%s', (token,)).fetchone():
+                raise AuthError('400 Bad Request', 'Token ainda não recebido pelo backend')
+            location = conn.execute('''SELECT yard_name FROM telemetry.equipment_locations
+              WHERE yard_id=%s AND signal_label=%s''', (yard, signal)).fetchone()
+            if not location:
+                raise AuthError('400 Bad Request', 'Estação ou sinaleiro não pertence ao mapa')
+            if children and (role != 'PRINCIPAL' or not has_repeater):
+                raise AuthError('409 Conflict', 'Remova o vínculo da placa repetidora antes de alterar esta configuração.')
+            if role == 'PRINCIPAL':
+                if parent is not None:
+                    raise AuthError('400 Bad Request', 'Uma placa principal não pode depender de outra placa')
+                occupied = conn.execute('''SELECT token FROM telemetry.device_registry WHERE enabled
+                  AND equipment_role='PRINCIPAL' AND yard_id=%s AND signal_label=%s AND token<>%s''',
+                  (yard, signal, token)).fetchall()
+            else:
+                if not isinstance(parent, str) or len(parent) != 8 or parent == token or has_repeater:
+                    raise AuthError('400 Bad Request', 'Selecione uma placa principal válida para esta repetidora')
+                principal = conn.execute('''SELECT yard_id,signal_label FROM telemetry.device_registry
+                  WHERE token=%s AND enabled AND equipment_role='PRINCIPAL' ''', (parent,)).fetchone()
+                if not principal or (principal['yard_id'], principal['signal_label']) != (yard, signal):
+                    raise AuthError('400 Bad Request', 'A repetidora deve pertencer à mesma estação e sinaleiro da principal')
+                occupied = conn.execute('''SELECT token FROM telemetry.device_registry WHERE enabled
+                  AND equipment_role='REPETIDORA' AND repeater_for_token=%s AND token<>%s''', (parent, token)).fetchall()
+            for other in occupied:
+                disable(conn, other['token'])
+            name = location['yard_name']+' · '+signal+(' · Repetidora' if role == 'REPETIDORA' else '')
+            conn.execute('''INSERT INTO telemetry.device_registry
+              (token,name,yard_id,signal_label,enabled,equipment_role,has_repeater,repeater_for_token)
+              VALUES(%s,%s,%s,%s,true,%s,%s,%s) ON CONFLICT(token) DO UPDATE SET name=EXCLUDED.name,
+              yard_id=EXCLUDED.yard_id,signal_label=EXCLUDED.signal_label,enabled=true,
+              equipment_role=EXCLUDED.equipment_role,has_repeater=EXCLUDED.has_repeater,
+              repeater_for_token=EXCLUDED.repeater_for_token''', (token, name, yard, signal, role, has_repeater, parent))
+            if role == 'PRINCIPAL' and children:
+                conn.execute('''UPDATE telemetry.device_registry SET yard_id=%s,signal_label=%s,
+                  name=%s||' · Repetidora' WHERE enabled AND repeater_for_token=%s''', (yard, signal, name, token))
+            if old_parent != parent:
+                reset_parent(conn, old_parent)
+            if parent:
+                conn.execute('UPDATE telemetry.device_registry SET has_repeater=true WHERE token=%s', (parent,))
+        conn.execute('''INSERT INTO telemetry.binding_audit(actor,role,action,token,before_state,after_state)
+          VALUES(%s,%s,%s,%s,%s,%s)''', (account['username'], account['role'],
+          'UNASSIGN' if remove else 'ASSIGN', token, Jsonb(before), Jsonb({'bindings': bindings(conn)})))
+        conn.execute('UPDATE telemetry.binding_revision SET revision=revision+1 WHERE singleton')

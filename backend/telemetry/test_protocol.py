@@ -1,5 +1,5 @@
 import unittest
-from protocol import decode, InvalidFrame, IGNORED_POSITIONS
+from protocol import decode, InvalidFrame, IGNORED_POSITIONS, equipment_indication
 
 FRAME = 'AAAAAAAA|102|1|1|1|1|1|1|1|1|1|0|1|1|1|0|1|1|1|1|0.5|0.5|0.5|0.5|35.5|35.5|35.5|35.5|1|2|3|27.5|255,1796082468'
 
@@ -62,6 +62,17 @@ class ProtocolTests(unittest.TestCase):
                         FRAME.replace('102|','65536|',1).encode(),FRAME.replace('255,','255|').encode()]:
             with self.assertRaises(InvalidFrame):
                 decode(payload)
+
+    def test_no_repeater_uses_one_based_positions_12_and_13_independently_of_outputs(self):
+        for red, blue, aspect in [(1, 0, 'VERMELHO'), (0, 1, 'AZUL'), (0, 0, 'INDEFINIDO'), (1, 1, 'INDEFINIDO')]:
+            for first in (0, 1):
+                for second in (0, 1):
+                    fields = FRAME.split('|')
+                    fields[10], fields[11], fields[12], fields[13] = map(str, (first, red, blue, second))
+                    data = decode('|'.join(fields).encode())
+                    self.assertEqual(equipment_indication(data, False), {'source': 'INPUTS_8_9', 'aspect': aspect})
+                    self.assertEqual(data['outputs'], {'1': first, '2': second})
+                    self.assertEqual(equipment_indication(data, True)['aspect'], 'AZUL' if first and not second else 'VERMELHO')
 
 
 if __name__ == '__main__':

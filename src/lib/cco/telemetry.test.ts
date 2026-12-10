@@ -4,6 +4,7 @@ import {
   applyTelemetry,
   boardSchema,
   equipmentOnline,
+  equipmentIndication,
   signalActuation,
   type Equipment,
   type TelemetrySnapshot,
@@ -38,6 +39,9 @@ const device: Equipment = {
   name: "MOKRA · 1E",
   yardId: "PAT-MOK",
   signalLabel: "1E",
+  equipmentRole: "PRINCIPAL",
+  hasRepeater: true,
+  repeaterForToken: null,
   receivedAt: new Date(now - 1000).toISOString(),
   topic: "cco/testes/placa-001/telemetria",
   qos: 1,
@@ -109,7 +113,11 @@ test("old, missing or unreachable data cannot look online", () => {
 test("indefinite feedback remains diagnostic and does not change the output rule", () => {
   const invalid = {
     ...device,
-    data: { ...data, principal: { ...data.principal, aspect: "INDEFINIDO" as const } },
+    data: {
+      ...data,
+      inputs: { ...data.inputs, "8": 1 as const, "9": 1 as const },
+      principal: { ...data.principal, aspect: "INDEFINIDO" as const },
+    },
   };
   const result = applyTelemetry(state, { ...snapshot, devices: [invalid] }, now);
   assert.equal(result.signals[0]?.status, "ONLINE");
@@ -182,4 +190,60 @@ test("a changed registry binding moves telemetry to the selected station and sig
 test("removing all bindings leaves no hardcoded token attached to the map", () => {
   const result = applyTelemetry(state, { ...snapshot, devices: [] }, now);
   assert.ok(result.signals.every((signal) => !signal.telemetry));
+});
+
+test("without repeater only I8/I9 define color; both outputs and auxiliary/repeater values are irrelevant", () => {
+  for (const [red, blue, expected] of [
+    [1, 0, "VERMELHO"],
+    [0, 1, "AZUL"],
+    [0, 0, "INDEFINIDO"],
+    [1, 1, "INDEFINIDO"],
+  ] as const) {
+    for (const first of [0, 1] as const)
+      for (const second of [0, 1] as const) {
+        const current: Equipment = {
+          ...device,
+          hasRepeater: false,
+          data: {
+            ...data,
+            inputs: { ...data.inputs, "8": red, "9": blue },
+            outputs: { "1": first, "2": second },
+          },
+        };
+        assert.deepEqual(equipmentIndication(current), { source: "INPUTS_8_9", aspect: expected });
+        const result = applyTelemetry(state, { ...snapshot, devices: [current] }, now);
+        assert.equal(result.signals[0]?.aspect, expected === "AZUL" ? "AZUL" : "VERMELHO");
+        assert.equal(result.signals[0]?.status, expected === "INDEFINIDO" ? "FALHA" : "ONLINE");
+        assert.equal(routeTone([result.signals[0]!]), expected === "AZUL" ? "AZUL" : "BRANCA");
+        assert.ok(!result.alarms.some((alarm) => alarm.type === "REPETIDORA_INDEFINIDA"));
+        assert.equal(
+          result.alarms.some((alarm) => alarm.type === "RETORNO_INDEFINIDO"),
+          expected === "INDEFINIDO",
+        );
+        const offline = applyTelemetry(
+          state,
+          { ...snapshot, devices: [{ ...current, online: false }] },
+          now,
+        );
+        assert.equal(offline.signals[0]?.aspect, "CINZA");
+      }
+  }
+});
+
+test("a linked repeater never overwrites principal map data and still generates its own communication alarm", () => {
+  const child: Equipment = {
+    ...device,
+    token: "AAAAAAAA",
+    name: "MOKRA · 1E · Repetidora",
+    equipmentRole: "REPETIDORA",
+    repeaterForToken: device.token,
+    hasRepeater: false,
+    online: false,
+    data: { ...data, token: "AAAAAAAA" },
+  };
+  const result = applyTelemetry(state, { ...snapshot, devices: [child, device] }, now);
+  assert.equal(result.signals[0]?.aspect, "AZUL");
+  assert.equal(result.signals[0]?.telemetry?.token, device.token);
+  assert.ok(result.alarms.some((alarm) => alarm.id === "MQTT-AAAAAAAA-SEM_TELEMETRIA"));
+  assert.ok(!result.alarms.some((alarm) => alarm.type === "REPETIDORA_INDEFINIDA"));
 });

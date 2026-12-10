@@ -13,9 +13,33 @@ Implantação na VPS `187.127.60.38` em 04/12/2026. O frontend continua conectad
 
 O perfil Visualização consulta a telemetria sem alterar equipamentos. Admin e Superadmin mantêm os vínculos. Somente o Superadmin acessa o menu **Usuários** para cadastrar contas, redefinir senhas e alterar papéis. Veja [login e administração de usuários](AUTH.md).
 
-Cada token pode ocupar um sinaleiro por vez; cada sinaleiro pode receber uma controladora. Uma substituição desativa o vínculo anterior na mesma transação. Alterações são registradas com usuário, perfil, horário e estado anterior/novo. Uma revisão do cadastro impede sobrescrever silenciosamente uma alteração simultânea feita por outro administrador. Remover o vínculo mantém as mensagens históricas.
+Cada token ocupa uma função em um sinaleiro por vez; cada sinaleiro pode receber uma principal e uma repetidora vinculada. Uma substituição desativa o vínculo anterior na mesma transação. Alterações são registradas com usuário, perfil, horário e estado anterior/novo. Uma revisão do cadastro impede sobrescrever silenciosamente uma alteração simultânea feita por outro administrador. Remover o vínculo mantém as mensagens históricas.
 
-Vínculo inicial preservado: **FFFFFFFF, LoRa 101 → MOKRA / 1E (E1), sentido Bakhon**. A principal e a repetidora pertencem à mesma placa. Tokens anteriores, como AAAAAAAA e ABCDEF12, podem aparecer na descoberta porque foram recebidos em testes; essa lista não indica quantas placas estão atualmente online. Não há cadastro automático de vínculo para novos tokens.
+Vínculo inicial preservado: **FFFFFFFF → MOKRA / 1E (E1), sentido Bakhon**, configurada como **principal sem repetidora** por confirmação em 10/12/2026. O endereço LoRa exibido acompanha a mensagem recebida. Outros tokens e vínculos são mantidos; a descoberta não indica quantas placas estão atualmente online. Não há cadastro automático de vínculo para novos tokens.
+
+## Principal e repetidora por estação/sinaleiro
+
+No menu **Identificar equipamentos**, um Admin ou Superadmin escolhe a **Função da placa**:
+
+- **Principal:** selecionar pátio e sinaleiro. A marcação **Possui sinal de repetidora** determina a regra de cor. Sem essa marcação, somente I8/I9 são usados; as saídas não são exibidas nos detalhes. A marcação pode manter a configuração anterior de uma controladora com repetidora integrada.
+- **Repetidora de uma principal:** selecionar o pátio e a **Placa principal / instância**. O sinaleiro é herdado da principal, e a marcação de repetidora na principal é ativada automaticamente. Cada principal pode ter uma placa repetidora vinculada. Seus dados aparecem em uma seção própria dos detalhes, sem substituir a principal no mapa.
+
+Vínculos entre pátios/sinaleiros diferentes, autorreferência e cadeias de repetidoras são recusados. Mover uma principal move sua repetidora na mesma transação. Substituir/remover a principal desativa os dois vínculos. Remover a placa repetidora desmarca a principal para voltar à regra I8/I9. Para desmarcar uma principal que tem outra placa vinculada, remover primeiro o vínculo da repetidora. Histórico bruto e dados de cada token são preservados; todas as alterações entram na auditoria e compartilham a revisão do cadastro.
+
+### Regra para placas sem repetidora — 10/12/2026
+
+As posições são **campos separados por `|`, contados a partir de 1**, incluindo token e endereço LoRa; não são deslocamentos de bytes ASCII. O grupo principal é posição 11 = Output 1, 12 = Input 8 e 13 = Input 9. O grupo secundário ocupa 14–16 (Output 2, I10 e I11), sem alteração da regra anterior das placas com repetidora nesta etapa.
+
+| I8 — posição 12 | I9 — posição 13 | Indicação sem repetidora |
+|---|---|---|
+| 1 | 0 | Vermelho; rota correspondente branca |
+| 0 | 1 | Azul; continuidade conforme os sinais existentes |
+| 0 | 0 | Retorno indefinido; falha com sinal vermelho e rota branca |
+| 1 | 1 | Retorno indefinido; falha com sinal vermelho e rota branca |
+
+**Output 1 e Output 2 não interferem nessa regra.** Auxiliares e retornos de repetidora não definem a cor da principal. Não se geram alertas de repetidora inexistente nem se mostram suas correntes/entradas nos detalhes. Dados antigos ou indisponíveis continuam deixando o sinal cinza. A recepção bruta continua preservando a mensagem completa; a configuração não inventa nem altera valores recebidos.
+
+`equipment.indication` na API contém `source=INPUTS_8_9` e o aspecto dessa regra, ou `source=OUTPUTS_1_2` para a regra anterior quando há repetidora. `data.actuation` continua sendo a projeção das saídas recebidas; não é a indicação da placa sem repetidora. Assim, mudar o cadastro aplica a regra imediatamente, sem reescrever histórico ou horários de recebimento.
 
 Os 27 sinaleiros disponíveis são derivados de `YARDS`/`SIGNALS` do mapa, pelo script `scripts/equipment-catalog.cjs`. Os pontos operacionais desta versão são pátios; a interface usa o rótulo Estação / pátio. O cadastro não modifica geometria.
 
@@ -34,7 +58,7 @@ Formato: **33 campos separados por `|`**; o último contém `código,timestamp`.
 | Token | Identificador de 8 caracteres |
 | Endereço LoRa | Inteiro sem sinal de 16 bits |
 | Output 1 | Comando principal: 1 azul, 0 vermelho, sujeito à prioridade da Output 2 |
-| Input 8 / 9 | Retorno vermelho / azul da principal, apresentado separadamente para conferência |
+| Input 8 / 9 | Retorno vermelho / azul; define a cor nas placas sem repetidora |
 | Output 2 | Prioridade de vermelho: 1 força a Output 1 efetiva para 0; 0 mantém a Output 1 recebida |
 | Input 12 / 13 | Auxiliares vermelho / azul da principal; não prevalecem sobre I8/I9 |
 | Input 14 / 15 | Retorno vermelho / azul da repetidora |
@@ -51,7 +75,7 @@ Formato: **33 campos separados por `|`**; o último contém `código,timestamp`.
 
 As medições analógicas são apresentadas como números, sem inventar escala, unidade ou limites elétricos ainda não especificados. O código 255 é mostrado como recebido, sem atribuir uma descrição ou alarme crítico não definido.
 
-### Regra de acionamento revisada em 04/12/2026
+### Regra de acionamento com repetidora — mantida desde 04/12/2026
 
 | Output 1 recebida | Output 2 recebida | Output 1 efetiva | Cor do acionamento |
 |---|---|---|---|
@@ -60,7 +84,7 @@ As medições analógicas são apresentadas como números, sem inventar escala, 
 | 0 | 1 | 0 | Vermelho |
 | 1 | 1 | 0 | Vermelho |
 
-A cor do sinal vinculado no mapa segue o **acionamento efetivo**: `Output 2 == 1 ? 0 : Output 1`. Com Output 2 em 0, usa-se a Output 1 do mesmo pacote, sem memorizar a condição anterior. Vermelho mantém a rota correspondente branca; azul mantém as regras de continuidade azul existentes. A Output 2 não é interpretada como comando independente da repetidora.
+Quando a principal está configurada **com repetidora**, sua cor no mapa segue o **acionamento efetivo**: `Output 2 == 1 ? 0 : Output 1`. Com Output 2 em 0, usa-se a Output 1 do mesmo pacote, sem memorizar a condição anterior. Vermelho mantém a rota correspondente branca; azul mantém as regras de continuidade azul existentes. A Output 2 não é interpretada como comando independente da placa repetidora vinculada.
 
 `outputs` preserva os dois bits originais recebidos. `actuation` informa `effectiveOutput1`, `forcedRed` e `aspect`. O `principal.requestedAspect` da API acompanha o acionamento efetivo. `principal.aspect` continua sendo o retorno independente de I8/I9, e `repeater.aspect` o de I14/I15: vermelho=1/azul=0 é vermelho, vermelho=0/azul=1 é azul e bits iguais são retorno indefinido. Os detalhes mostram acionamento e retornos em cartões separados; os alertas de retorno indefinido continuam disponíveis, sem substituir a regra de cor das saídas. Não se presume confirmação física pelo cálculo nem se publica comando para a placa.
 
@@ -94,7 +118,9 @@ Todas as rotas de dados exigem uma sessão individual `Bearer` obtida no login p
 | `PUT /api/v1/bindings` | Admin, Superadmin |
 | `DELETE /api/v1/bindings` | Admin, Superadmin |
 
-PUT recebe `token`, `yardId`, `signalLabel` e `expectedRevision`. DELETE recebe `token` e `expectedRevision`. Token ainda não recebido e local fora do catálogo retornam 400; falta de autenticação retorna 401; perfil sem permissão, 403; revisão antiga, 409. Campos de perfil enviados pelo cliente não elevam privilégios. Não há rota de comando MQTT.
+PUT recebe `token`, `yardId`, `signalLabel`, `equipmentRole` (`PRINCIPAL`/`REPETIDORA`), `hasRepeater` (boolean), `repeaterForToken` (token ou null) e `expectedRevision`. DELETE recebe `token` e `expectedRevision`. Token ainda não recebido, configuração inválida e local fora do catálogo retornam 400; falta de autenticação retorna 401; perfil sem permissão, 403; revisão antiga ou dependência que impede a alteração, 409. Campos de perfil enviados pelo cliente não elevam privilégios. Não há rota de comando MQTT.
+
+Atualizar implantação existente: criar backup do banco, enviar `registry.py`, `protocol.py` e `service.py` para `/opt/cco-telemetry`, aplicar `migrate_repeater.py --without-repeater FFFFFFFF` como root e reiniciar apenas `cco-telemetry`. A migração é repetível; preserva a configuração anterior dos outros tokens e registra a alteração explícita da FFFFFFFF em auditoria. Em nova instalação, `install.py` aplica essa migração após criar o cadastro.
 
 ## Operação por SSH
 

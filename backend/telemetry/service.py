@@ -8,8 +8,9 @@ import time
 import psycopg
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
-from protocol import decode, InvalidFrame
+from protocol import decode, InvalidFrame, equipment_indication
 import auth
+import registry
 
 LOG = logging.getLogger('cco-telemetry')
 DSN = 'dbname=cco user=cco-telemetry host=/var/run/postgresql'
@@ -76,9 +77,10 @@ def worker():
 def equipment(account):
     with connect() as conn:
         rows = conn.execute('''SELECT r.token,r.name,r.yard_id,r.signal_label,
+          r.equipment_role,r.has_repeater,r.repeater_for_token,
           d.received_at,d.topic,d.qos,d.retained,d.data
           FROM telemetry.device_registry r LEFT JOIN telemetry.device_latest d USING(token)
-          WHERE r.enabled ORDER BY r.token''').fetchall()
+          WHERE r.enabled ORDER BY (r.equipment_role='PRINCIPAL') DESC,r.token''').fetchall()
         pending = conn.execute('SELECT count(*) AS n FROM telemetry.decode_queue').fetchone()['n']
         rejection = conn.execute('''SELECT received_at,reason FROM telemetry.decode_rejections
           WHERE received_at > now()-interval '1 day' ORDER BY received_at DESC LIMIT 1''').fetchone()
@@ -90,6 +92,9 @@ def equipment(account):
         online = (age is not None and 0 <= age <= 660
                   and source_age is not None and -60 <= source_age <= 660)
         devices.append({'token': row['token'], 'name': row['name'], 'yardId': row['yard_id'],
+                        'equipmentRole': row['equipment_role'], 'hasRepeater': row['has_repeater'],
+                        'repeaterForToken': row['repeater_for_token'],
+                        'indication': equipment_indication(row['data'], row['has_repeater']) if row['data'] else None,
                         'signalLabel': row['signal_label'], 'receivedAt': row['received_at'],
                         'topic': row['topic'], 'qos': row['qos'], 'retained': row['retained'],
                         'online': online, 'ageSeconds': round(age, 1) if age is not None else None,
@@ -107,12 +112,15 @@ def identification(conn):
         locations=conn.execute('''SELECT yard_id AS "yardId",yard_name AS "yardName",
           signal_label AS "signalLabel",signal_id AS "signalId" FROM telemetry.equipment_locations
           ORDER BY yard_name,signal_label''').fetchall()
-        bindings=conn.execute('''SELECT token,name,yard_id AS "yardId",signal_label AS "signalLabel"
-          FROM telemetry.device_registry WHERE enabled ORDER BY name''').fetchall()
-        observed=conn.execute('''SELECT token,(data->>'loraAddress')::int AS "loraAddress",
-          received_at AS "receivedAt",data->>'deviceTime' AS "deviceTime",
-          data->'actuation'->>'aspect' AS "principalAspect"
-          FROM telemetry.device_latest ORDER BY received_at DESC''').fetchall()
+        bindings=registry.bindings(conn)
+        observed=conn.execute('''SELECT d.token,(d.data->>'loraAddress')::int AS "loraAddress",
+          d.received_at AS "receivedAt",d.data->>'deviceTime' AS "deviceTime",d.data,
+          COALESCE(r.equipment_role,'PRINCIPAL') AS "equipmentRole",
+          COALESCE(r.has_repeater,false) AS "hasRepeater",r.repeater_for_token AS "repeaterForToken"
+          FROM telemetry.device_latest d LEFT JOIN telemetry.device_registry r USING(token)
+          ORDER BY d.received_at DESC''').fetchall()
+        for row in observed:
+            row['principalAspect']=equipment_indication(row.pop('data'),row['hasRepeater'])['aspect']
         audit=conn.execute('''SELECT id,changed_at AS "changedAt",actor,role,action,token,
           before_state AS "beforeState",after_state AS "afterState"
           FROM telemetry.binding_audit ORDER BY id DESC LIMIT 20''').fetchall()
@@ -124,45 +132,7 @@ class ApiError(auth.AuthError):
 
 
 def change_binding(conn, account, body, remove=False):
-    token, revision=body.get('token'),body.get('expectedRevision')
-    if not isinstance(token,str) or len(token)!=8 or type(revision) is not int:
-        raise ApiError('400 Bad Request','Token ou revisão inválidos')
-    with conn.transaction():
-        current=conn.execute('SELECT revision FROM telemetry.binding_revision WHERE singleton FOR UPDATE').fetchone()['revision']
-        if revision!=current:
-            raise ApiError('409 Conflict','O cadastro mudou. Atualize a lista antes de salvar novamente.')
-        old=conn.execute('''SELECT token,name,yard_id AS "yardId",signal_label AS "signalLabel",enabled
-          FROM telemetry.device_registry WHERE token=%s''',(token,)).fetchone()
-        before={'equipment':old,'replacedEquipment':None}
-        if remove:
-            if not old or not old['enabled']:
-                raise ApiError('404 Not Found','Este equipamento não tem vínculo ativo')
-            conn.execute('UPDATE telemetry.device_registry SET enabled=false WHERE token=%s',(token,))
-            after={'enabled':False}
-        else:
-            yard,signal=body.get('yardId'),body.get('signalLabel')
-            if not isinstance(yard,str) or not isinstance(signal,str):
-                raise ApiError('400 Bad Request','Selecione estação e sinaleiro')
-            if not conn.execute('SELECT 1 FROM telemetry.device_latest WHERE token=%s',(token,)).fetchone():
-                raise ApiError('400 Bad Request','Token ainda não recebido pelo backend')
-            location=conn.execute('''SELECT yard_name FROM telemetry.equipment_locations
-              WHERE yard_id=%s AND signal_label=%s''',(yard,signal)).fetchone()
-            if not location:
-                raise ApiError('400 Bad Request','Estação ou sinaleiro não pertence ao mapa')
-            before['replacedEquipment']=conn.execute('''SELECT token,name,yard_id AS "yardId",signal_label AS "signalLabel"
-              FROM telemetry.device_registry WHERE enabled AND yard_id=%s AND signal_label=%s AND token<>%s''',
-              (yard,signal,token)).fetchone()
-            conn.execute('''UPDATE telemetry.device_registry SET enabled=false
-              WHERE enabled AND yard_id=%s AND signal_label=%s AND token<>%s''',(yard,signal,token))
-            name=location['yard_name']+' · '+signal
-            conn.execute('''INSERT INTO telemetry.device_registry(token,name,yard_id,signal_label,enabled)
-              VALUES(%s,%s,%s,%s,true) ON CONFLICT(token) DO UPDATE SET name=EXCLUDED.name,
-              yard_id=EXCLUDED.yard_id,signal_label=EXCLUDED.signal_label,enabled=true''',(token,name,yard,signal))
-            after={'enabled':True,'yardId':yard,'signalLabel':signal,'name':name}
-        conn.execute('''INSERT INTO telemetry.binding_audit(actor,role,action,token,before_state,after_state)
-          VALUES(%s,%s,%s,%s,%s,%s)''',(account['username'],account['role'],
-          'UNASSIGN' if remove else 'ASSIGN',token,Jsonb(before),Jsonb(after)))
-        conn.execute('UPDATE telemetry.binding_revision SET revision=revision+1 WHERE singleton')
+    registry.change(conn,account,body,remove)
     return identification(conn)
 
 

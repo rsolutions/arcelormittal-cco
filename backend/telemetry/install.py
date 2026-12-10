@@ -24,7 +24,7 @@ account = pwd.getpwnam('cco-telemetry')
 target = Path('/opt/cco-telemetry')
 target.mkdir(mode=0o755)
 target.chmod(0o755)
-for name in ('service.py', 'protocol.py', 'auth.py'):
+for name in ('service.py', 'protocol.py', 'auth.py', 'registry.py'):
     shutil.copyfile(base / name, target / name)
     (target / name).chmod(0o644)
 config_dir = Path('/etc/cco-telemetry')
@@ -133,6 +133,7 @@ if default.is_symlink():
 (Path('/etc/nginx/sites-enabled') / 'cco-telemetry').symlink_to(site)
 run(['nginx','-t'])
 run(['python3',str(base/'migrate_identification.py')])
+run(['python3',str(base/'migrate_repeater.py'),'--without-repeater','FFFFFFFF'])
 run(['python3',str(base/'migrate_auth.py'),'--email',args.superadmin_email])
 hook = Path('/etc/letsencrypt/renewal-hooks/deploy/cco-mqtt')
 backup = Path('/root/cco-mqtt-backup/cco-mqtt-before-api-hook')

@@ -1,5 +1,5 @@
 import type { Equipment } from "@/lib/cco/telemetry";
-import { equipmentOnline, signalActuation } from "@/lib/cco/telemetry";
+import { equipmentIndication, equipmentOnline, signalActuation } from "@/lib/cco/telemetry";
 import { useTelemetry } from "@/hooks/useTelemetry";
 
 const number = (value: number | undefined) =>
@@ -50,6 +50,15 @@ export function EquipmentDetails({ device }: { device: Equipment }) {
   const online = equipmentOnline(device, snapshot);
   const data = device.data;
   const actuation = data ? signalActuation(data.outputs) : null;
+  const indication = equipmentIndication(device);
+  const linkedRepeater =
+    device.equipmentRole === "PRINCIPAL"
+      ? snapshot.devices.find(
+          (other) =>
+            other.equipmentRole === "REPETIDORA" && other.repeaterForToken === device.token,
+        )
+      : null;
+  const label = device.equipmentRole === "REPETIDORA" ? "Repetidora" : "Principal";
   return (
     <section
       aria-label={`Telemetria do equipamento ${device.token}`}
@@ -57,7 +66,9 @@ export function EquipmentDetails({ device }: { device: Equipment }) {
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="font-mono text-[11px] font-semibold tracking-widest uppercase">
-          Controladora
+          {device.equipmentRole === "REPETIDORA"
+            ? "Controladora repetidora"
+            : "Controladora principal"}
         </h3>
         <span
           className={`rounded border px-2 py-1 font-mono text-[9px] ${online ? "border-primary text-primary" : "border-border text-muted-foreground"}`}
@@ -75,6 +86,16 @@ export function EquipmentDetails({ device }: { device: Equipment }) {
           {device.token}
         </p>
         <Value label="Endereço LoRa" value={data ? data.loraAddress : "—"} />
+        <Value
+          label="Configuração"
+          value={
+            device.equipmentRole === "REPETIDORA"
+              ? `Repetidora de ${device.repeaterForToken}`
+              : device.hasRepeater
+                ? "Com repetidora"
+                : "Sem repetidora"
+          }
+        />
         <Value label="Recebido no servidor" value={date(device.receivedAt)} />
         <Value label="Data informada pela placa" value={date(data?.deviceTime ?? null)} />
       </div>
@@ -90,27 +111,43 @@ export function EquipmentDetails({ device }: { device: Equipment }) {
       {data && actuation ? (
         <>
           <div className="grid gap-2">
-            <Indication
-              name={online ? "Principal · acionamento" : "Principal · último acionamento"}
-              aspect={actuation.aspect}
-              description={
-                actuation.forcedRed
-                  ? "Saída 2 = 1: prioridade de vermelho; Saída 1 efetiva = 0."
-                  : `Saída 2 = 0: segue Saída 1 = ${data.outputs["1"]}.`
-              }
-            />
-            <Indication name="Principal · retorno I8 / I9" aspect={data.principal.aspect} />
-            <Indication
-              name={online ? "Repetidora · I14 / I15" : "Repetidora · último retorno"}
-              aspect={data.repeater.aspect}
-            />
+            {!device.hasRepeater ? (
+              <Indication
+                name={`${label} · I8 / I9${online ? "" : " · último retorno"}`}
+                aspect={indication?.aspect ?? "INDEFINIDO"}
+                description="Cor definida apenas por I8 (vermelho) e I9 (azul). As saídas são desconsideradas."
+              />
+            ) : (
+              <>
+                <Indication
+                  name={online ? "Principal · acionamento" : "Principal · último acionamento"}
+                  aspect={actuation.aspect}
+                  description={
+                    actuation.forcedRed
+                      ? "Saída 2 = 1: prioridade de vermelho; Saída 1 efetiva = 0."
+                      : `Saída 2 = 0: segue Saída 1 = ${data.outputs["1"]}.`
+                  }
+                />
+                <Indication name="Principal · retorno I8 / I9" aspect={data.principal.aspect} />
+                {!linkedRepeater ? (
+                  <Indication
+                    name={online ? "Repetidora · I14 / I15" : "Repetidora · último retorno"}
+                    aspect={data.repeater.aspect}
+                  />
+                ) : null}
+              </>
+            )}
           </div>
           <div>
             <h4 className="tech-label mb-1">Correntes das sinaleiras</h4>
-            <Value label="Principal · vermelha" value={number(data.analog[0])} />
-            <Value label="Principal · azul" value={number(data.analog[1])} />
-            <Value label="Repetidora · vermelha" value={number(data.analog[2])} />
-            <Value label="Repetidora · azul" value={number(data.analog[3])} />
+            <Value label={`${label} · vermelha`} value={number(data.analog[0])} />
+            <Value label={`${label} · azul`} value={number(data.analog[1])} />
+            {device.hasRepeater && !linkedRepeater ? (
+              <>
+                <Value label="Repetidora · vermelha" value={number(data.analog[2])} />
+                <Value label="Repetidora · azul" value={number(data.analog[3])} />
+              </>
+            ) : null}
           </div>
           <div>
             <h4 className="tech-label mb-1">Alimentação</h4>
@@ -128,22 +165,38 @@ export function EquipmentDetails({ device }: { device: Equipment }) {
               Entradas e saídas
             </summary>
             <div className="mt-2">
-              <Value label="Saída 1 · valor recebido" value={data.outputs["1"]} />
-              <Value
-                label="Saída 1 · estado efetivo calculado"
-                value={actuation.effectiveOutput1}
-              />
+              {device.hasRepeater ? (
+                <>
+                  <Value label="Saída 1 · valor recebido" value={data.outputs["1"]} />
+                  <Value
+                    label="Saída 1 · estado efetivo calculado"
+                    value={actuation.effectiveOutput1}
+                  />
+                </>
+              ) : null}
               <Value label="I8 · retorno vermelho principal" value={data.inputs["8"]} />
               <Value label="I9 · retorno azul principal" value={data.inputs["9"]} />
-              <Value label="Saída 2 · prioridade de vermelho" value={data.outputs["2"]} />
-              <Value label="I12 · auxiliar vermelho principal" value={data.inputs["12"]} />
-              <Value label="I13 · auxiliar azul principal" value={data.inputs["13"]} />
-              <Value label="I14 · vermelho repetidora" value={data.inputs["14"]} />
-              <Value label="I15 · azul repetidora" value={data.inputs["15"]} />
+              {device.hasRepeater ? (
+                <>
+                  <Value label="Saída 2 · prioridade de vermelho" value={data.outputs["2"]} />
+                  <Value label="I12 · auxiliar vermelho principal" value={data.inputs["12"]} />
+                  <Value label="I13 · auxiliar azul principal" value={data.inputs["13"]} />
+                  <Value label="I14 · vermelho repetidora" value={data.inputs["14"]} />
+                  <Value label="I15 · azul repetidora" value={data.inputs["15"]} />
+                </>
+              ) : null}
               <Value label="QoS recebido" value={device.qos ?? "—"} />
               <Value label="Publicação retida" value={device.retained ? "Sim" : "Não"} />
             </div>
           </details>
+          {linkedRepeater ? (
+            <details className="rounded border border-border px-3 py-2">
+              <summary className="cursor-pointer font-mono text-xs text-primary">
+                Placa repetidora · {linkedRepeater.token}
+              </summary>
+              <EquipmentDetails device={linkedRepeater} />
+            </details>
+          ) : null}
         </>
       ) : (
         <p className="text-xs leading-relaxed text-muted-foreground">

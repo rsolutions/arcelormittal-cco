@@ -49,6 +49,13 @@ def signal_actuation(outputs):
             'aspect': 'AZUL' if effective else 'VERMELHO'}
 
 
+def equipment_indication(data, has_repeater):
+    """Registry configuration selects the rule; raw received outputs are preserved."""
+    if not has_repeater:
+        return {'source': 'INPUTS_8_9', 'aspect': pair(data['inputs']['8'], data['inputs']['9'])}
+    return {'source': 'OUTPUTS_1_2', 'aspect': signal_actuation(data['outputs'])['aspect']}
+
+
 def decode(payload):
     if len(payload) > 4096:
         raise InvalidFrame('Mensagem maior que 4096 bytes')

@@ -8,6 +8,11 @@ const indication = z.object({
   red: bit,
   blue: bit,
 });
+const equipmentConfiguration = {
+  equipmentRole: z.enum(["PRINCIPAL", "REPETIDORA"]).default("PRINCIPAL"),
+  hasRepeater: z.boolean().default(true),
+  repeaterForToken: z.string().length(8).nullable().default(null),
+};
 export function signalActuation(outputs: { "1": 0 | 1; "2": 0 | 1 }) {
   const forcedRed = outputs["2"] === 1;
   const effectiveOutput1 = forcedRed ? 0 : outputs["1"];
@@ -38,6 +43,7 @@ export const equipmentSchema = z
     name: z.string(),
     yardId: z.string(),
     signalLabel: z.string(),
+    ...equipmentConfiguration,
     receivedAt: z.string().datetime({ offset: true }).nullable(),
     topic: z.string().nullable(),
     qos: z.number().int().nullable(),
@@ -74,6 +80,7 @@ export const identificationSchema = z.object({
       name: z.string(),
       yardId: z.string(),
       signalLabel: z.string(),
+      ...equipmentConfiguration,
     }),
   ),
   observedTokens: z.array(
@@ -83,6 +90,7 @@ export const identificationSchema = z.object({
       receivedAt: z.string().datetime({ offset: true }),
       deviceTime: z.string().datetime({ offset: true }),
       principalAspect: aspect,
+      ...equipmentConfiguration,
     }),
   ),
   audit: z.array(
@@ -101,6 +109,23 @@ export const identificationSchema = z.object({
 export type Identification = z.infer<typeof identificationSchema>;
 export type Equipment = z.infer<typeof equipmentSchema>;
 export type BoardData = z.infer<typeof boardSchema>;
+export function equipmentIndication(device: Pick<Equipment, "data" | "hasRepeater">) {
+  if (!device.data) return null;
+  if (device.hasRepeater) {
+    return { source: "OUTPUTS_1_2" as const, aspect: signalActuation(device.data.outputs).aspect };
+  }
+  const red = device.data.inputs["8"];
+  const blue = device.data.inputs["9"];
+  return {
+    source: "INPUTS_8_9" as const,
+    aspect:
+      red === blue
+        ? ("INDEFINIDO" as const)
+        : red === 1
+          ? ("VERMELHO" as const)
+          : ("AZUL" as const),
+  };
+}
 export interface TelemetrySnapshot {
   status: "DISCONNECTED" | "LOADING" | "CONNECTED" | "ERROR";
   devices: Equipment[];
@@ -122,7 +147,7 @@ export function equipmentOnline(device: Equipment, snapshot: TelemetrySnapshot, 
   );
 }
 
-/** Only commissioned equipment overrides the map. Output 2 has priority over Output 1. */
+/** Principal equipment controls the map; a linked repeater cannot overwrite it. */
 export function applyTelemetry(
   state: CcoState,
   snapshot: TelemetrySnapshot,
@@ -131,32 +156,45 @@ export function applyTelemetry(
   const devices = snapshot.devices;
   const signals = state.signals.map((signal) => {
     const device = devices.find(
-      (d) => d.yardId === signal.yardId && d.signalLabel === signal.label,
+      (d) =>
+        d.equipmentRole === "PRINCIPAL" &&
+        d.yardId === signal.yardId &&
+        d.signalLabel === signal.label,
     );
     if (!device) return signal;
     const online = equipmentOnline(device, snapshot, now);
-    const actuation = device.data ? signalActuation(device.data.outputs) : null;
+    const indication = equipmentIndication(device);
     return {
       ...signal,
       telemetry: device,
       aspect: !online
         ? ("CINZA" as const)
-        : actuation?.aspect === "AZUL"
+        : indication?.aspect === "AZUL"
           ? ("AZUL" as const)
           : ("VERMELHO" as const),
-      status: !online ? ("OFFLINE" as const) : ("ONLINE" as const),
+      status: !online
+        ? ("OFFLINE" as const)
+        : indication?.aspect === "INDEFINIDO"
+          ? ("FALHA" as const)
+          : ("ONLINE" as const),
       lastUpdate: device.receivedAt ? Date.parse(device.receivedAt) : 0,
       lastEvent: !online
         ? "Sem telemetria recente"
-        : actuation?.forcedRed
-          ? "Vermelho prioritário: Saída 2 = 1"
-          : `Acionamento pela Saída 1: ${actuation?.aspect}`,
+        : indication?.source === "INPUTS_8_9"
+          ? `Retorno I8/I9: ${indication.aspect}`
+          : device.data?.outputs["2"] === 1
+            ? "Vermelho prioritário: Saída 2 = 1"
+            : `Acionamento pela Saída 1: ${indication?.aspect}`,
     };
   });
   const alarms: Alarm[] = [];
   if (snapshot.status === "CONNECTED")
     for (const device of devices) {
-      const signal = signals.find((s) => s.telemetry?.token === device.token);
+      const signal = signals.find(
+        (s) =>
+          s.telemetry?.token === device.token ||
+          (device.repeaterForToken && s.telemetry?.token === device.repeaterForToken),
+      );
       if (!signal) continue;
       const timestamp = device.receivedAt ? Date.parse(device.receivedAt) : now;
       const add = (type: string, description: string, severity: Alarm["severity"]) =>
@@ -175,9 +213,13 @@ export function applyTelemetry(
       if (!equipmentOnline(device, snapshot, now))
         add("SEM_TELEMETRIA", `${device.name}: sem atualização recente`, "ALTO");
       else {
-        if (device.data?.principal.aspect === "INDEFINIDO")
+        if (equipmentIndication({ ...device, hasRepeater: false })?.aspect === "INDEFINIDO")
           add("RETORNO_INDEFINIDO", `${device.name}: retorno I8/I9 indefinido`, "ALTO");
-        if (device.data?.repeater.aspect === "INDEFINIDO")
+        if (
+          device.hasRepeater &&
+          !devices.some((other) => other.repeaterForToken === device.token) &&
+          device.data?.repeater.aspect === "INDEFINIDO"
+        )
           add("REPETIDORA_INDEFINIDA", `${device.name}: retorno da repetidora indefinido`, "MEDIO");
       }
       if (device.data?.errorCode)
