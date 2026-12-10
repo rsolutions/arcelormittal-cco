@@ -146,7 +146,8 @@ export const SIGNALS: Signal[] = YARDS.flatMap((yard) =>
   (yard.layout?.signals ?? []).map((item) => {
     const segment = segmentAtX(item.anchor.x);
     return {
-      id: `S-${signalNumber++}`,
+      id: item.technicalId ?? `S-${signalNumber++}`,
+      route: item.route ?? (item.direction === "OESTE" ? "PRINCIPAL" : "DESVIO"),
       label: item.label,
       yardId: yard.id,
       km: yard.km,

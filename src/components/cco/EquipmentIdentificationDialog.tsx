@@ -32,9 +32,12 @@ export function EquipmentIdentificationDialog({
   const [token, setToken] = useState("");
   const [yardId, setYardId] = useState("");
   const [signalLabel, setSignalLabel] = useState("");
-  const [equipmentRole, setEquipmentRole] = useState<"PRINCIPAL" | "REPETIDORA">("PRINCIPAL");
+  const [equipmentRole, setEquipmentRole] = useState<"PRINCIPAL" | "DESVIO" | "REPETIDORA">(
+    "PRINCIPAL",
+  );
   const [hasRepeater, setHasRepeater] = useState(false);
   const [repeaterForToken, setRepeaterForToken] = useState<string | null>(null);
+  const [principalForToken, setPrincipalForToken] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [removeToken, setRemoveToken] = useState<string | null>(null);
 
@@ -67,10 +70,7 @@ export function EquipmentIdentificationDialog({
   const previous = catalog?.bindings.find((binding) => binding.token === token);
   const occupied = catalog?.bindings.find(
     (binding) =>
-      binding.equipmentRole === equipmentRole &&
-      binding.yardId === yardId &&
-      binding.signalLabel === signalLabel &&
-      binding.token !== token,
+      binding.yardId === yardId && binding.signalLabel === signalLabel && binding.token !== token,
   );
   const principals =
     catalog?.bindings.filter(
@@ -92,6 +92,7 @@ export function EquipmentIdentificationDialog({
     setEquipmentRole(configuration?.equipmentRole ?? "PRINCIPAL");
     setHasRepeater(configuration?.hasRepeater ?? false);
     setRepeaterForToken(configuration?.repeaterForToken ?? null);
+    setPrincipalForToken(configuration?.principalForToken ?? null);
   };
 
   return (
@@ -158,6 +159,7 @@ export function EquipmentIdentificationDialog({
                     equipmentRole,
                     hasRepeater: equipmentRole === "PRINCIPAL" && hasRepeater,
                     repeaterForToken: equipmentRole === "REPETIDORA" ? repeaterForToken : null,
+                    principalForToken: equipmentRole === "DESVIO" ? principalForToken : null,
                   });
                   setCatalog(result);
                   setMessage(
@@ -219,14 +221,16 @@ export function EquipmentIdentificationDialog({
                 value={equipmentRole}
                 disabled={loading || saving || !token}
                 onChange={(event) => {
-                  setEquipmentRole(event.target.value as "PRINCIPAL" | "REPETIDORA");
+                  setEquipmentRole(event.target.value as "PRINCIPAL" | "DESVIO" | "REPETIDORA");
                   setRepeaterForToken(null);
+                  setPrincipalForToken(null);
                   setSignalLabel("");
                   setHasRepeater(false);
                 }}
               >
                 <option value="PRINCIPAL">Principal</option>
-                <option value="REPETIDORA">Repetidora de uma principal</option>
+                <option value="DESVIO">Desvio</option>
+                <option value="REPETIDORA">Repetidora</option>
               </select>
               <label className="block text-xs text-muted-foreground" htmlFor="binding-yard">
                 Estação / pátio
@@ -239,6 +243,7 @@ export function EquipmentIdentificationDialog({
                   setYardId(event.target.value);
                   setSignalLabel("");
                   setRepeaterForToken(null);
+                  setPrincipalForToken(null);
                 }}
                 className={selectClass}
                 disabled={loading || saving || !token}
@@ -250,29 +255,33 @@ export function EquipmentIdentificationDialog({
                   </option>
                 ))}
               </select>
-              {equipmentRole === "REPETIDORA" ? (
+              {equipmentRole !== "PRINCIPAL" ? (
                 <>
                   <label
                     className="block text-xs text-muted-foreground"
                     htmlFor="binding-principal"
                   >
-                    Placa principal / instância
+                    Principal de referência
                   </label>
                   <select
                     id="binding-principal"
                     className={selectClass}
                     required
-                    value={repeaterForToken ?? ""}
+                    value={
+                      (equipmentRole === "REPETIDORA" ? repeaterForToken : principalForToken) ?? ""
+                    }
                     disabled={loading || saving || !yardId}
                     onChange={(event) => {
                       const principal = principals.find(
                         (item) => item.token === event.target.value,
                       );
-                      setRepeaterForToken(principal?.token ?? null);
-                      setSignalLabel(principal?.signalLabel ?? "");
+                      if (equipmentRole === "REPETIDORA")
+                        setRepeaterForToken(principal?.token ?? null);
+                      else setPrincipalForToken(principal?.token ?? null);
+                      if (signalLabel === principal?.signalLabel) setSignalLabel("");
                     }}
                   >
-                    <option value="">Selecione a principal deste pátio</option>
+                    <option value="">Selecione a Principal deste pátio</option>
                     {principals.map((item) => (
                       <option key={item.token} value={item.token}>
                         {item.signalLabel} · {item.token}
@@ -280,29 +289,43 @@ export function EquipmentIdentificationDialog({
                     ))}
                   </select>
                   <p className="text-xs text-muted-foreground">
-                    A repetidora acompanha o pátio e o sinaleiro da principal selecionada.
+                    {equipmentRole === "REPETIDORA"
+                      ? "A Repetidora espelha a indicação final da Principal no seu próprio sinaleiro."
+                      : "O Desvio segue I8/I9; seu I10 em 1 força a Principal selecionada para vermelho."}
                   </p>
                 </>
-              ) : (
+              ) : null}
+              <label className="block text-xs text-muted-foreground" htmlFor="binding-signal">
+                Sinaleiro
+              </label>
+              <select
+                id="binding-signal"
+                required
+                value={signalLabel}
+                onChange={(event) => setSignalLabel(event.target.value)}
+                className={selectClass}
+                disabled={loading || saving || !yardId}
+              >
+                <option value="">Selecione o sinaleiro</option>
+                {yardSignals
+                  .filter(
+                    (item) =>
+                      equipmentRole === "PRINCIPAL" ||
+                      item.signalLabel !==
+                        principals.find(
+                          (parent) =>
+                            parent.token ===
+                            (equipmentRole === "REPETIDORA" ? repeaterForToken : principalForToken),
+                        )?.signalLabel,
+                  )
+                  .map((item) => (
+                    <option key={item.signalLabel} value={item.signalLabel}>
+                      {item.signalLabel}
+                    </option>
+                  ))}
+              </select>
+              {equipmentRole === "PRINCIPAL" ? (
                 <>
-                  <label className="block text-xs text-muted-foreground" htmlFor="binding-signal">
-                    Sinaleiro
-                  </label>
-                  <select
-                    id="binding-signal"
-                    required
-                    value={signalLabel}
-                    onChange={(event) => setSignalLabel(event.target.value)}
-                    className={selectClass}
-                    disabled={loading || saving || !yardId}
-                  >
-                    <option value="">Selecione o sinaleiro</option>
-                    {yardSignals.map((item) => (
-                      <option key={item.signalLabel} value={item.signalLabel}>
-                        {item.signalLabel}
-                      </option>
-                    ))}
-                  </select>
                   <label className="flex items-center gap-2 text-xs">
                     <input
                       id="binding-has-repeater"
@@ -315,13 +338,13 @@ export function EquipmentIdentificationDialog({
                   </label>
                   <p className="text-[11px] text-muted-foreground">
                     {linkedRepeater
-                      ? `Placa repetidora vinculada: ${linkedRepeater.token}. Remova seu vínculo para desmarcar.`
+                      ? `Placa repetidora vinculada: ${linkedRepeater.token}. Remova o vínculo para desmarcar.`
                       : hasRepeater
-                        ? "Com repetidora: mantém a regra das Saídas 1 e 2."
-                        : "Sem repetidora: a cor depende apenas de I8 (vermelho) e I9 (azul)."}
+                        ? "Com repetidora: mantém a regra das Saídas 1 e 2, sujeita ao bloqueio I10 dos Desvios."
+                        : "Sem repetidora: I8 define vermelho e I9 azul, com prioridade do bloqueio I10 dos Desvios."}
                   </p>
                 </>
-              )}
+              ) : null}
               {previous ? (
                 <p className="text-xs text-muted-foreground">
                   Vínculo atual deste token: {previous.name}.
@@ -331,8 +354,8 @@ export function EquipmentIdentificationDialog({
                 <p className="rounded border border-caution/40 p-3 text-xs text-caution">
                   Ao salvar, {token} substituirá {occupied.token} neste sinaleiro. O token anterior
                   ficará sem vínculo
-                  {equipmentRole === "PRINCIPAL"
-                    ? ", assim como sua placa repetidora vinculada"
+                  {occupied.equipmentRole === "PRINCIPAL"
+                    ? ", assim como seus Desvios e Repetidoras vinculados"
                     : ""}
                   .
                 </p>
@@ -366,9 +389,9 @@ export function EquipmentIdentificationDialog({
                     <p className="text-xs text-muted-foreground">
                       {binding.equipmentRole === "REPETIDORA"
                         ? `Repetidora da principal ${binding.repeaterForToken}`
-                        : binding.hasRepeater
-                          ? "Principal · com repetidora"
-                          : "Principal · sem repetidora"}
+                        : binding.equipmentRole === "DESVIO"
+                          ? `Desvio · Principal ${binding.principalForToken ?? "não vinculada"}`
+                          : `Principal · ${binding.hasRepeater ? "com repetidora" : "sem repetidora"}`}
                     </p>
                     <div className="flex flex-wrap gap-3 text-xs">
                       <button
@@ -407,7 +430,7 @@ export function EquipmentIdentificationDialog({
                           Retirar {binding.token} de {binding.name}? O histórico recebido será
                           mantido.{" "}
                           {binding.equipmentRole === "PRINCIPAL"
-                            ? "As repetidoras vinculadas também serão desvinculadas."
+                            ? "Os Desvios e as Repetidoras vinculados também serão desvinculados."
                             : ""}
                         </p>
                         <div className="flex gap-3">
@@ -452,8 +475,8 @@ export function EquipmentIdentificationDialog({
                 );
               })}
               <p className="text-[11px] leading-relaxed text-muted-foreground">
-                Cada sinaleiro tem uma placa principal e pode ter uma repetidora vinculada no mesmo
-                pátio. A placa repetidora não substitui a leitura da principal no mapa.
+                Cada placa ocupa um sinaleiro próprio. Desvio e Repetidora referenciam uma Principal
+                do mesmo pátio.
               </p>
             </section>
           </div>

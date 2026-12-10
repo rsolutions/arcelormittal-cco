@@ -9,7 +9,6 @@ import {
   AlarmMarker,
   SignalLamp,
   StationNode,
-  SwitchNode,
   TrackSegmentShape,
   YardShape,
 } from "./map/MapElements";
@@ -19,7 +18,6 @@ export interface MapFilters {
   line: "ALL" | "L1" | "L2" | "RN";
   stations: boolean;
   signals: boolean;
-  switches: boolean;
   alarms: boolean;
   onlyOffline: boolean;
   onlyOccupied: boolean;
@@ -183,29 +181,6 @@ export function RailwayMap({
                     onHover={handleHover}
                   />
                 ))}
-
-              {/* switches */}
-              {filters.switches &&
-                state.switches
-                  .filter((s) => inLine(s.line))
-                  .filter((s) =>
-                    filters.onlyOffline
-                      ? s.status === "SEM_COMUNICACAO" || s.status === "FALHA"
-                      : true,
-                  )
-                  .map((item) => (
-                    <SwitchNode
-                      key={item.id}
-                      item={item}
-                      detailed={detailed}
-                      selected={isSelected("AMV", item.id)}
-                      dimmed={
-                        dimNonAlarm && item.status !== "FALHA" && item.status !== "SEM_COMUNICACAO"
-                      }
-                      onSelect={() => onSelect({ kind: "AMV", id: item.id })}
-                      onHover={handleHover}
-                    />
-                  ))}
 
               {/* stations */}
               {filters.stations &&

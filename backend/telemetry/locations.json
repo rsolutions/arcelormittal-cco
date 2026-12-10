@@ -30,6 +30,18 @@
     "signalId": "S-105"
   },
   {
+    "yardId": "PAT-GPT",
+    "yardName": "GAE PETER TOWN",
+    "signalLabel": "3E",
+    "signalId": "S-128"
+  },
+  {
+    "yardId": "PAT-GPT",
+    "yardName": "GAE PETER TOWN",
+    "signalLabel": "2D",
+    "signalId": "S-129"
+  },
+  {
     "yardId": "PAT-BLE",
     "yardName": "BLEZI",
     "signalLabel": "1E",

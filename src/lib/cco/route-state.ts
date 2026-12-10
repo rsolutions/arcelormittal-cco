@@ -50,7 +50,10 @@ export function mainRouteSpans(segment: TrackSegment, signals: readonly Signal[]
   const end = segment.points.at(-1);
   if (!start || !end) return [];
   const mainSignals = signals
-    .filter((signal) => signal.line === segment.line && signal.direction === "OESTE")
+    .filter(
+      (signal) =>
+        signal.line === segment.line && signal.direction === "OESTE" && signal.route !== "DESVIO",
+    )
     .sort((a, b) => a.position.x - b.position.x);
   const minX = Math.min(start.x, end.x);
   const maxX = Math.max(start.x, end.x);

@@ -5,6 +5,7 @@ import {
   boardSchema,
   equipmentOnline,
   equipmentIndication,
+  equipmentIndications,
   signalActuation,
   type Equipment,
   type TelemetrySnapshot,
@@ -42,6 +43,7 @@ const device: Equipment = {
   equipmentRole: "PRINCIPAL",
   hasRepeater: true,
   repeaterForToken: null,
+  principalForToken: null,
   receivedAt: new Date(now - 1000).toISOString(),
   topic: "cco/testes/placa-001/telemetria",
   qos: 1,
@@ -169,7 +171,7 @@ test("releasing Output 2 uses current Output 1 without latching the previous red
 test("ignored fields are stripped from frontend contract", () => {
   assert.equal("temperature" in data, false);
   assert.equal("angles" in data, false);
-  assert.deepEqual(Object.keys(data.inputs), ["8", "9", "12", "13", "14", "15"]);
+  assert.deepEqual(Object.keys(data.inputs), ["8", "9", "10", "11", "12", "13", "14", "15"]);
 });
 
 test("a changed registry binding moves telemetry to the selected station and signal", () => {
@@ -235,6 +237,7 @@ test("a linked repeater never overwrites principal map data and still generates 
     ...device,
     token: "AAAAAAAA",
     name: "MOKRA · 1E · Repetidora",
+    signalLabel: "2E",
     equipmentRole: "REPETIDORA",
     repeaterForToken: device.token,
     hasRepeater: false,
@@ -244,6 +247,85 @@ test("a linked repeater never overwrites principal map data and still generates 
   const result = applyTelemetry(state, { ...snapshot, devices: [child, device] }, now);
   assert.equal(result.signals[0]?.aspect, "AZUL");
   assert.equal(result.signals[0]?.telemetry?.token, device.token);
+  assert.equal(result.signals[1]?.aspect, "AZUL");
+  assert.equal(result.signals[1]?.status, "ONLINE");
   assert.ok(result.alarms.some((alarm) => alarm.id === "MQTT-AAAAAAAA-SEM_TELEMETRIA"));
   assert.ok(!result.alarms.some((alarm) => alarm.type === "REPETIDORA_INDEFINIDA"));
+});
+
+test("Desvio always uses its own I8/I9 regardless of output values or repeater flag", () => {
+  const current: Equipment = {
+    ...device,
+    equipmentRole: "DESVIO",
+    hasRepeater: false,
+    data: { ...data, outputs: { "1": 0, "2": 1 } },
+  };
+  const result = applyTelemetry(state, { ...snapshot, devices: [current] }, now);
+  assert.equal(result.signals[0]?.aspect, "AZUL");
+  assert.equal(result.signals[0]?.telemetry?.equipmentRole, "DESVIO");
+  assert.equal(
+    applyTelemetry(state, { ...snapshot, devices: [{ ...current, hasRepeater: true }] }, now)
+      .signals[0]?.aspect,
+    "AZUL",
+  );
+});
+
+test("I10 on a linked secondary forces the principal and its own-signal repeater red, then zero releases the rule", () => {
+  const principal: Equipment = { ...device, hasRepeater: false };
+  const secondary: Equipment = {
+    ...device,
+    token: "AAAAAAAA",
+    equipmentRole: "DESVIO",
+    signalLabel: "2E",
+    hasRepeater: false,
+    principalForToken: device.token,
+    data: {
+      ...data,
+      token: "AAAAAAAA",
+      inputs: { ...data.inputs, "10": 1 },
+      outputs: { "1": 0, "2": 1 },
+    },
+  };
+  const repeater: Equipment = {
+    ...device,
+    token: "BBBBBBBB",
+    equipmentRole: "REPETIDORA",
+    signalLabel: "3E",
+    repeaterForToken: device.token,
+    hasRepeater: false,
+    online: false,
+    data: { ...data, token: "BBBBBBBB", inputs: { ...data.inputs, "8": 1, "9": 0 } },
+  };
+  const source = { ...state, signals: [...state.signals, { ...main, id: "S-103", label: "3E" }] };
+  let devices = [repeater, secondary, principal];
+  let result = applyTelemetry(source, { ...snapshot, devices }, now);
+  assert.deepEqual(
+    result.signals.map((s) => s.aspect),
+    ["VERMELHO", "AZUL", "VERMELHO"],
+  );
+  assert.equal(equipmentIndications(devices).get(device.token)?.source, "SECONDARY_INPUT_10");
+  devices = [
+    repeater,
+    { ...secondary, data: { ...secondary.data!, inputs: { ...secondary.data!.inputs, "10": 0 } } },
+    principal,
+  ];
+  result = applyTelemetry(source, { ...snapshot, devices }, now);
+  assert.deepEqual(
+    result.signals.map((s) => s.aspect),
+    ["AZUL", "AZUL", "AZUL"],
+  );
+  result = applyTelemetry(
+    source,
+    {
+      ...snapshot,
+      devices: devices.map((d) => (d.token === principal.token ? { ...d, online: false } : d)),
+    },
+    now,
+  );
+  assert.deepEqual(
+    result.signals.map((s) => s.aspect),
+    ["CINZA", "AZUL", "CINZA"],
+  );
+  const foreign = { ...secondary, yardId: "OTHER" };
+  assert.equal(equipmentIndications([principal, foreign]).get(principal.token)?.aspect, "AZUL");
 });

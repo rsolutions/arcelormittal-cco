@@ -35,12 +35,22 @@ export function projectYardLayout(index: number, origin: number, mainY: number):
     });
   };
   // Signal bases are beside their respective approach, not attached to another track.
-  const signal = (x: number, y: number, label: string, right = false) => {
+  const signal = (
+    x: number,
+    y: number,
+    label: string,
+    right = false,
+    technicalId?: string,
+    route: "PRINCIPAL" | "DESVIO" = right ? "PRINCIPAL" : "DESVIO",
+    labelBelow = !right,
+  ) => {
     layout.signals.push({
+      ...(technicalId ? { technicalId } : {}),
+      route,
       label,
       point: p(x, y),
       anchor: p(x, y + (right ? 14 : -14)),
-      labelPoint: p(x, y + (right ? -15 : 19)),
+      labelPoint: p(x, y + (labelBelow ? 19 : -15)),
       direction: right ? "OESTE" : "LESTE",
     });
   };
@@ -71,9 +81,11 @@ export function projectYardLayout(index: number, origin: number, mainY: number):
     // Separate lower crossover drawing with a break below the passing track.
     // Gae Peter Town retains both legs, with horizontal lead-ins at either end.
     layout.tracks.push([p(100, 88), p(115, 88), p(128, 160), p(143, 160), p(158, 88), p(173, 88)]);
-    layout.trackSignalLabels.push(["1E", "2E"]);
+    layout.trackSignalLabels.push(["3E", "2D"]);
     key(115, 88, 115 + 13 / 3, 112, 103, 108, "MC1", true);
     key(158, 88, 153, 112, 170, 108, "MC1", true);
+    signal(103, 108, "3E", false, "S-128", "DESVIO");
+    signal(170, 108, "2D", true, "S-129", "DESVIO", true);
     dimension(61, 103, 198, "150 m");
     dimension(170, 215, 220, "1500 m");
   } else if ([2, 3, 4, 6, 7].includes(index)) {

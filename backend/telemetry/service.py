@@ -8,7 +8,7 @@ import time
 import psycopg
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
-from protocol import decode, InvalidFrame, equipment_indication
+from protocol import decode, InvalidFrame, equipment_indication, resolve_indications
 import auth
 import registry
 
@@ -77,10 +77,10 @@ def worker():
 def equipment(account):
     with connect() as conn:
         rows = conn.execute('''SELECT r.token,r.name,r.yard_id,r.signal_label,
-          r.equipment_role,r.has_repeater,r.repeater_for_token,
+          r.equipment_role,r.has_repeater,r.repeater_for_token,r.principal_for_token,
           d.received_at,d.topic,d.qos,d.retained,d.data
           FROM telemetry.device_registry r LEFT JOIN telemetry.device_latest d USING(token)
-          WHERE r.enabled ORDER BY (r.equipment_role='PRINCIPAL') DESC,r.token''').fetchall()
+          WHERE r.enabled ORDER BY (r.equipment_role<>'REPETIDORA') DESC,r.token''').fetchall()
         pending = conn.execute('SELECT count(*) AS n FROM telemetry.decode_queue').fetchone()['n']
         rejection = conn.execute('''SELECT received_at,reason FROM telemetry.decode_rejections
           WHERE received_at > now()-interval '1 day' ORDER BY received_at DESC LIMIT 1''').fetchone()
@@ -94,11 +94,15 @@ def equipment(account):
         devices.append({'token': row['token'], 'name': row['name'], 'yardId': row['yard_id'],
                         'equipmentRole': row['equipment_role'], 'hasRepeater': row['has_repeater'],
                         'repeaterForToken': row['repeater_for_token'],
+                        'principalForToken': row['principal_for_token'],
                         'indication': equipment_indication(row['data'], row['has_repeater']) if row['data'] else None,
                         'signalLabel': row['signal_label'], 'receivedAt': row['received_at'],
                         'topic': row['topic'], 'qos': row['qos'], 'retained': row['retained'],
                         'online': online, 'ageSeconds': round(age, 1) if age is not None else None,
                         'data': row['data']})
+    indications=resolve_indications(devices)
+    for device in devices:
+        device['indication']=indications.get(device['token'])
     return {'version': 1, 'generatedAt': now, 'devices': devices,
             'pendingDecodes': pending, 'latestRejection': rejection,
             'user': {'username':account['username'],'role':account['role']}}
@@ -116,11 +120,15 @@ def identification(conn):
         observed=conn.execute('''SELECT d.token,(d.data->>'loraAddress')::int AS "loraAddress",
           d.received_at AS "receivedAt",d.data->>'deviceTime' AS "deviceTime",d.data,
           COALESCE(r.equipment_role,'PRINCIPAL') AS "equipmentRole",
-          COALESCE(r.has_repeater,false) AS "hasRepeater",r.repeater_for_token AS "repeaterForToken"
+          COALESCE(r.has_repeater,false) AS "hasRepeater",r.repeater_for_token AS "repeaterForToken",
+          r.principal_for_token AS "principalForToken",r.yard_id AS "yardId",r.enabled
           FROM telemetry.device_latest d LEFT JOIN telemetry.device_registry r USING(token)
           ORDER BY d.received_at DESC''').fetchall()
+        indications=resolve_indications([row for row in observed if row['enabled']])
         for row in observed:
-            row['principalAspect']=equipment_indication(row.pop('data'),row['hasRepeater'])['aspect']
+            indication=indications.get(row['token']) or (equipment_indication(row['data'],row['hasRepeater'],row['equipmentRole']) if row['equipmentRole']!='REPETIDORA' else None)
+            row['principalAspect']=indication['aspect'] if indication else 'INDEFINIDO'
+            row.pop('data');row.pop('enabled');row.pop('yardId')
         audit=conn.execute('''SELECT id,changed_at AS "changedAt",actor,role,action,token,
           before_state AS "beforeState",after_state AS "afterState"
           FROM telemetry.binding_audit ORDER BY id DESC LIMIT 20''').fetchall()

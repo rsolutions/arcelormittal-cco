@@ -102,9 +102,10 @@ export const telemetryService = {
     yardId: string;
     signalLabel: string;
     expectedRevision: number;
-    equipmentRole: "PRINCIPAL" | "REPETIDORA";
+    equipmentRole: "PRINCIPAL" | "DESVIO" | "REPETIDORA";
     hasRepeater: boolean;
     repeaterForToken: string | null;
+    principalForToken: string | null;
   }) {
     const result = await administration("/api/v1/bindings", "PUT", body);
     await this.refresh();

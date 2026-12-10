@@ -13,22 +13,25 @@ Implantação na VPS `187.127.60.38` em 04/12/2026. O frontend continua conectad
 
 O perfil Visualização consulta a telemetria sem alterar equipamentos. Admin e Superadmin mantêm os vínculos. Somente o Superadmin acessa o menu **Usuários** para cadastrar contas, redefinir senhas e alterar papéis. Veja [login e administração de usuários](AUTH.md).
 
-Cada token ocupa uma função em um sinaleiro por vez; cada sinaleiro pode receber uma principal e uma repetidora vinculada. Uma substituição desativa o vínculo anterior na mesma transação. Alterações são registradas com usuário, perfil, horário e estado anterior/novo. Uma revisão do cadastro impede sobrescrever silenciosamente uma alteração simultânea feita por outro administrador. Remover o vínculo mantém as mensagens históricas.
+Cada token ocupa um sinaleiro próprio por vez, inclusive a Repetidora. Cada sinaleiro aceita somente um vínculo ativo. Uma substituição desativa o vínculo anterior e suas placas dependentes na mesma transação. Alterações são registradas com usuário, perfil, horário e estado anterior/novo. Uma revisão do cadastro impede sobrescrever silenciosamente uma alteração simultânea feita por outro administrador. Remover o vínculo mantém as mensagens históricas.
 
-Vínculo inicial preservado: **FFFFFFFF → MOKRA / 1E (E1), sentido Bakhon**, configurada como **principal sem repetidora** por confirmação em 10/12/2026. O endereço LoRa exibido acompanha a mensagem recebida. Outros tokens e vínculos são mantidos; a descoberta não indica quantas placas estão atualmente online. Não há cadastro automático de vínculo para novos tokens.
+Configuração inicial de teste: **FFFFFFFF → MOKRA / 1E (E1), sentido Bakhon**, definida como **principal sem repetidora** por confirmação em 10/12/2026. Os locais atuais são administrados pelo painel; atualizações não restauram o local inicial nem alteram vínculos escolhidos pelo usuário. O endereço LoRa exibido acompanha a mensagem recebida. A descoberta não indica quantas placas estão atualmente online. Não há cadastro automático de vínculo para novos tokens.
 
-## Principal e repetidora por estação/sinaleiro
+## Principal, Desvio e Repetidora por estação/sinaleiro
 
 No menu **Identificar equipamentos**, um Admin ou Superadmin escolhe a **Função da placa**:
 
 - **Principal:** selecionar pátio e sinaleiro. A marcação **Possui sinal de repetidora** determina a regra de cor. Sem essa marcação, somente I8/I9 são usados; as saídas não são exibidas nos detalhes. A marcação pode manter a configuração anterior de uma controladora com repetidora integrada.
-- **Repetidora de uma principal:** selecionar o pátio e a **Placa principal / instância**. O sinaleiro é herdado da principal, e a marcação de repetidora na principal é ativada automaticamente. Cada principal pode ter uma placa repetidora vinculada. Seus dados aparecem em uma seção própria dos detalhes, sem substituir a principal no mapa.
+- **Desvio:** selecionar pátio, **Principal de referência** do mesmo pátio e um **Sinaleiro** próprio. Sua cor sempre segue I8/I9, independentemente das saídas. I10 em 1 bloqueia a Principal selecionada em vermelho; I10 em 0 retira esse bloqueio e mantém a regra normal da Principal. I11 é exibido como retorno secundário, sem regra adicional de cor.
+- **Repetidora:** selecionar pátio, **Principal de referência** do mesmo pátio e um **Sinaleiro** próprio, diferente do da Principal. Seu sinal espelha a indicação final da referência, inclusive o bloqueio por Desvio. Entradas e saídas da Repetidora não definem sua cor. Uma Principal pode ter várias Repetidoras em sinaleiros diferentes; a marcação de repetidora é ativada automaticamente.
 
-Vínculos entre pátios/sinaleiros diferentes, autorreferência e cadeias de repetidoras são recusados. Mover uma principal move sua repetidora na mesma transação. Substituir/remover a principal desativa os dois vínculos. Remover a placa repetidora desmarca a principal para voltar à regra I8/I9. Para desmarcar uma principal que tem outra placa vinculada, remover primeiro o vínculo da repetidora. Histórico bruto e dados de cada token são preservados; todas as alterações entram na auditoria e compartilham a revisão do cadastro.
+Referências entre pátios diferentes, autorreferência, referência a Desvio/Repetidora e uso do mesmo sinaleiro da Principal são recusados. Mudar o sinaleiro da Principal dentro do pátio preserva os sinaleiros próprios das dependentes. Para mudar o pátio ou a função de uma Principal com dependentes, desvincular antes essas placas. Substituir/remover a Principal desativa também seus Desvios e Repetidoras. Remover a última Repetidora desmarca a Principal para voltar à regra I8/I9; remover uma entre várias não desmarca. Histórico bruto e dados de cada token são preservados; todas as alterações entram na auditoria e compartilham a revisão do cadastro.
+
+O bloqueio usa o **último I10 recebido** do Desvio e permanece enquanto esse valor for 1, até receber 0 ou remover o vínculo. Perda de comunicação do Desvio não libera automaticamente o bloqueio. Vários Desvios podem bloquear a mesma Principal: basta um com I10 em 1. A Repetidora acompanha também a disponibilidade da Principal: referência desatualizada/sem comunicação deixa ambos cinza; a comunicação própria da Repetidora continua visível separadamente nos detalhes.
 
 ### Regra para placas sem repetidora — 10/12/2026
 
-As posições são **campos separados por `|`, contados a partir de 1**, incluindo token e endereço LoRa; não são deslocamentos de bytes ASCII. O grupo principal é posição 11 = Output 1, 12 = Input 8 e 13 = Input 9. O grupo secundário ocupa 14–16 (Output 2, I10 e I11), sem alteração da regra anterior das placas com repetidora nesta etapa.
+As posições são **campos separados por `|`, contados a partir de 1**, incluindo token e endereço LoRa; não são deslocamentos de bytes ASCII. O grupo principal é posição 11 = Output 1, 12 = Input 8 e 13 = Input 9. O grupo secundário é posição 14 = Output 2, 15 = Input 10 e 16 = Input 11.
 
 | I8 — posição 12 | I9 — posição 13 | Indicação sem repetidora |
 |---|---|---|
@@ -37,11 +40,13 @@ As posições são **campos separados por `|`, contados a partir de 1**, incluin
 | 0 | 0 | Retorno indefinido; falha com sinal vermelho e rota branca |
 | 1 | 1 | Retorno indefinido; falha com sinal vermelho e rota branca |
 
-**Output 1 e Output 2 não interferem nessa regra.** Auxiliares e retornos de repetidora não definem a cor da principal. Não se geram alertas de repetidora inexistente nem se mostram suas correntes/entradas nos detalhes. Dados antigos ou indisponíveis continuam deixando o sinal cinza. A recepção bruta continua preservando a mensagem completa; a configuração não inventa nem altera valores recebidos.
+**Output 1 e Output 2 não interferem nessa regra.** A tabela vale também para o Desvio. Auxiliares não definem essa cor. O bloqueio por I10 de um Desvio vinculado prevalece sobre a regra normal da Principal. Não se geram alertas de repetidora inexistente nem se mostram suas correntes/entradas nos detalhes. Dados antigos ou indisponíveis continuam deixando o sinal cinza. A recepção bruta continua preservando a mensagem completa; a configuração não inventa nem altera valores recebidos.
 
-`equipment.indication` na API contém `source=INPUTS_8_9` e o aspecto dessa regra, ou `source=OUTPUTS_1_2` para a regra anterior quando há repetidora. `data.actuation` continua sendo a projeção das saídas recebidas; não é a indicação da placa sem repetidora. Assim, mudar o cadastro aplica a regra imediatamente, sem reescrever histórico ou horários de recebimento.
+`equipment.indication` na API contém `source=INPUTS_8_9` para Principal sem repetidora e Desvio; `source=OUTPUTS_1_2` para a regra anterior da Principal com repetidora; `source=SECONDARY_INPUT_10` e `blockers` para bloqueio por Desvio; ou `source=MIRROR_PRINCIPAL` e `referenceToken` para Repetidora. O bloqueio é calculado antes do espelhamento. `data.actuation` continua sendo a projeção das saídas recebidas; não é a indicação final de todos os papéis. Mudar o cadastro aplica a regra imediatamente, sem reescrever histórico ou horários de recebimento.
 
-Os 27 sinaleiros disponíveis são derivados de `YARDS`/`SIGNALS` do mapa, pelo script `scripts/equipment-catalog.cjs`. Os pontos operacionais desta versão são pátios; a interface usa o rótulo Estação / pátio. O cadastro não modifica geometria.
+Os 29 sinaleiros disponíveis são derivados de `YARDS`/`SIGNALS` do mapa, pelo script `scripts/equipment-catalog.cjs`. Os pontos operacionais desta versão são pátios; a interface usa o rótulo Estação / pátio. O cadastro não modifica geometria.
+
+**Mapa em 10/12/2026:** os símbolos SC1/MC1 deixaram de ser desenhados. A geometria das linhas e o cadastro interno de desvios foram preservados. Em Gae Peter Town, 3E (`S-128`) e 2D (`S-129`) ocupam as posições dos antigos símbolos manuais esquerdo e direito. Os 27 IDs anteriores foram mantidos. Esses dois sinais controlam a coloração do desvio inferior; 2D tem direção oeste, mas está marcado como rota de desvio e não controla a linha principal.
 
 ## Acessos privados
 
@@ -60,6 +65,8 @@ Formato: **33 campos separados por `|`**; o último contém `código,timestamp`.
 | Output 1 | Comando principal: 1 azul, 0 vermelho, sujeito à prioridade da Output 2 |
 | Input 8 / 9 | Retorno vermelho / azul; define a cor nas placas sem repetidora |
 | Output 2 | Prioridade de vermelho: 1 força a Output 1 efetiva para 0; 0 mantém a Output 1 recebida |
+| Input 10 — posição 15 | Em placa Desvio, 1 bloqueia sua Principal em vermelho; 0 mantém a lógica normal |
+| Input 11 — posição 16 | Retorno secundário recebido, sem acionamento adicional definido |
 | Input 12 / 13 | Auxiliares vermelho / azul da principal; não prevalecem sobre I8/I9 |
 | Input 14 / 15 | Retorno vermelho / azul da repetidora |
 | Analog Input 0 / 1 | Corrente vermelha / azul da principal |
@@ -71,7 +78,7 @@ Formato: **33 campos separados por `|`**; o último contém `código,timestamp`.
 | Código de erro | Inteiro de 0 a 255; descrições ainda não fornecidas |
 | Timestamp | Unix em segundos, separado da data de recepção no servidor |
 
-**Campos em vermelho ignorados:** Input 0–7, Input 10–11, ângulos X/Y/Z e temperatura. Suas posições são saltadas, sem conversão, validação numérica, medição derivada ou exibição. A recepção bruta anterior continua arquivando o pacote integral para preservar o original; a nova projeção e a API não incluem esses campos nem o payload bruto.
+**Campos ignorados:** Input 0–7, ângulos X/Y/Z e temperatura. Suas posições são saltadas, sem conversão, validação numérica, medição derivada ou exibição. I10 e I11 passaram a ser lidos pela regra de Desvio de 10/12/2026. A recepção bruta continua arquivando o pacote integral para preservar o original; a projeção e a API não incluem os campos ignorados nem o payload bruto.
 
 As medições analógicas são apresentadas como números, sem inventar escala, unidade ou limites elétricos ainda não especificados. O código 255 é mostrado como recebido, sem atribuir uma descrição ou alarme crítico não definido.
 
@@ -84,7 +91,7 @@ As medições analógicas são apresentadas como números, sem inventar escala, 
 | 0 | 1 | 0 | Vermelho |
 | 1 | 1 | 0 | Vermelho |
 
-Quando a principal está configurada **com repetidora**, sua cor no mapa segue o **acionamento efetivo**: `Output 2 == 1 ? 0 : Output 1`. Com Output 2 em 0, usa-se a Output 1 do mesmo pacote, sem memorizar a condição anterior. Vermelho mantém a rota correspondente branca; azul mantém as regras de continuidade azul existentes. A Output 2 não é interpretada como comando independente da placa repetidora vinculada.
+Quando a Principal está configurada **com repetidora**, sua regra normal segue o **acionamento efetivo**: `Output 2 == 1 ? 0 : Output 1`. Com Output 2 em 0, usa-se a Output 1 do mesmo pacote, sem memorizar a condição anterior. I10 em 1 de um Desvio vinculado prevalece sobre essa regra. Vermelho mantém a rota correspondente branca; azul mantém as regras de continuidade azul existentes. A Repetidora vinculada espelha o resultado final da Principal; sua própria Output 2 não altera a referência.
 
 `outputs` preserva os dois bits originais recebidos. `actuation` informa `effectiveOutput1`, `forcedRed` e `aspect`. O `principal.requestedAspect` da API acompanha o acionamento efetivo. `principal.aspect` continua sendo o retorno independente de I8/I9, e `repeater.aspect` o de I14/I15: vermelho=1/azul=0 é vermelho, vermelho=0/azul=1 é azul e bits iguais são retorno indefinido. Os detalhes mostram acionamento e retornos em cartões separados; os alertas de retorno indefinido continuam disponíveis, sem substituir a regra de cor das saídas. Não se presume confirmação física pelo cálculo nem se publica comando para a placa.
 
@@ -118,9 +125,9 @@ Todas as rotas de dados exigem uma sessão individual `Bearer` obtida no login p
 | `PUT /api/v1/bindings` | Admin, Superadmin |
 | `DELETE /api/v1/bindings` | Admin, Superadmin |
 
-PUT recebe `token`, `yardId`, `signalLabel`, `equipmentRole` (`PRINCIPAL`/`REPETIDORA`), `hasRepeater` (boolean), `repeaterForToken` (token ou null) e `expectedRevision`. DELETE recebe `token` e `expectedRevision`. Token ainda não recebido, configuração inválida e local fora do catálogo retornam 400; falta de autenticação retorna 401; perfil sem permissão, 403; revisão antiga ou dependência que impede a alteração, 409. Campos de perfil enviados pelo cliente não elevam privilégios. Não há rota de comando MQTT.
+PUT recebe `token`, `yardId`, `signalLabel`, `equipmentRole` (`PRINCIPAL`/`DESVIO`/`REPETIDORA`), `hasRepeater` (boolean), `repeaterForToken` (referência da Repetidora), `principalForToken` (referência do Desvio) e `expectedRevision`. Referências não aplicáveis devem ser null. Desvio e Repetidora exigem a referência e `hasRepeater=false`. DELETE recebe `token` e `expectedRevision`. Token ainda não recebido, configuração inválida e local fora do catálogo retornam 400; falta de autenticação retorna 401; perfil sem permissão, 403; revisão antiga ou dependência que impede a alteração, 409. Campos de perfil enviados pelo cliente não elevam privilégios. Não há rota de comando MQTT.
 
-Atualizar implantação existente: criar backup do banco, enviar `registry.py`, `protocol.py` e `service.py` para `/opt/cco-telemetry`, aplicar `migrate_repeater.py --without-repeater FFFFFFFF` como root e reiniciar apenas `cco-telemetry`. A migração é repetível; preserva a configuração anterior dos outros tokens e registra a alteração explícita da FFFFFFFF em auditoria. Em nova instalação, `install.py` aplica essa migração após criar o cadastro.
+Atualizar implantação existente: criar backup do banco; verificar se vínculos antigos de Repetidora ainda compartilham o sinaleiro da Principal e resolver esses casos no cadastro antes da migração; aplicar `migrate_repeater.py` como root; enviar `registry.py`, `protocol.py` e `service.py` para `/opt/cco-telemetry`; reiniciar apenas `cco-telemetry`; executar `refresh_projection.py` para incluir I10/I11 nos últimos estados. A migração é repetível e não reposiciona equipamentos. A opção `--without-repeater TOKEN` é uma alteração explícita de configuração e só deve ser usada se solicitada. Em nova instalação, `install.py` aplica a migração após criar o cadastro.
 
 ## Operação por SSH
 
@@ -152,4 +159,4 @@ Instalação em outra VPS preparada com banco/broker: instalar Nginx, Gunicorn e
 - HTTP externo real: 401 sem sessão, 403 para Visualização, Admin/Superadmin autorizados, revisão antiga 409 e local/token desconhecidos 400.
 - Cadastro e remoção persistidos na VPS, com auditoria e restauração dos vínculos iniciais após os testes.
 - Teste visual no desktop e celular: autenticação, tokens descobertos, escolha de pátio/sinaleiro, atualização do mapa e remoção do vínculo.
-- Token FFFFFFFF permaneceu vinculado a MOKRA/1E ao final. Os registros mais recentes recebidos eram de 30/11/2026; sua condição é indicada como desatualizada.
+- Testes de cadastro em banco temporário separado, sem alterar os vínculos operacionais; teste visual com respostas simuladas verifica Desvio, bloqueio por I10 e Repetidora em sinaleiro próprio.

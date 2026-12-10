@@ -25,7 +25,6 @@ const LINES: { id: MapFilters["line"]; label: string }[] = [
 const TOGGLES: { key: keyof MapFilters; label: string }[] = [
   { key: "stations", label: "Pátios" },
   { key: "signals", label: "Sinais" },
-  { key: "switches", label: "AMVs" },
   { key: "alarms", label: "Alarmes" },
   { key: "onlyOffline", label: "Equip. offline" },
   { key: "onlyOccupied", label: "Trechos ocupados" },

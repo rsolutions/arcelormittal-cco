@@ -218,3 +218,41 @@ test("Gae Peter Town has horizontal lead-ins on both sides of its double manual 
   assert.equal(points[0]!.x, 100);
   assert.equal(points[0]!.y - 400, 8);
 });
+
+test("Gae Peter Town replaces lower crossover symbols with 3E and 2D signal locations", () => {
+  const layout = projectYardLayout(1, 0, 320);
+  const left = layout.signals.find((item) => item.label === "3E")!;
+  const right = layout.signals.find((item) => item.label === "2D")!;
+  assert.deepEqual(left.point, { x: 103, y: 428 });
+  assert.deepEqual(right.point, { x: 170, y: 428 });
+  assert.equal(left.direction, "LESTE");
+  assert.equal(right.direction, "OESTE");
+  assert.equal(left.technicalId, "S-128");
+  assert.equal(right.technicalId, "S-129");
+  assert.deepEqual(layout.trackSignalLabels[1], ["3E", "2D"]);
+  assert.equal(layout.signals.length, 5);
+});
+
+test("Gae Peter Town lower siding signals do not withdraw the principal route", () => {
+  const layout = projectYardLayout(1, 0, 320);
+  const station = { ...yard, id: "PAT-GPT", layout };
+  const all = layout.signals.map((item, index) =>
+    signal({
+      id: `GPT-${index}`,
+      yardId: station.id,
+      label: item.label,
+      direction: item.direction,
+      position: item.point,
+      anchor: item.anchor,
+      route: item.route!,
+    }),
+  );
+  for (const label of ["3E", "2D"]) {
+    const restricted = all.map((item) =>
+      item.label === label ? { ...item, aspect: "VERMELHO" as const } : item,
+    );
+    assert.equal(yardTrackTone(station, 0, restricted), "AZUL");
+    assert.equal(yardTrackTone(station, 1, restricted), "BRANCA");
+    assert(mainRouteSpans(segment, restricted).every((span) => span.tone === "AZUL"));
+  }
+});

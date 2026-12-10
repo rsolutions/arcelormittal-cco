@@ -13,7 +13,7 @@ import { DEFAULT_VIEWPORT, centerOn, zoomViewport, type Viewport } from "@/lib/c
 
 const TITLE = "Painel Sinótico CCO — ArcelorMittal Libéria";
 const DESCRIPTION =
-  "Painel sinótico ferroviário da ArcelorMittal Libéria com pátios, rotas, sinais, AMVs e simulação operacional.";
+  "Painel sinótico ferroviário da ArcelorMittal Libéria com pátios, rotas, sinais e simulação operacional.";
 
 export const Route = createFileRoute("/")({
   head: () => ({
@@ -33,7 +33,6 @@ const INITIAL_FILTERS: MapFilters = {
   line: "ALL",
   stations: true,
   signals: true,
-  switches: true,
   alarms: true,
   onlyOffline: false,
   onlyOccupied: false,

@@ -53,6 +53,7 @@ export interface TrackSegment {
 
 export interface Signal {
   telemetry?: Equipment;
+  route?: "PRINCIPAL" | "DESVIO";
   id: string;
   yardId: string;
   label?: string;
@@ -125,6 +126,8 @@ export interface YardLayout {
     crossoverType: "SPRING" | "MANUAL";
   }[];
   signals: {
+    technicalId?: string;
+    route?: "PRINCIPAL" | "DESVIO";
     label: string;
     point: Point;
     anchor: Point;

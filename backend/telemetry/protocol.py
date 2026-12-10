@@ -4,8 +4,8 @@ import math
 import re
 
 VERSION = 'cco-board-v1'
-INPUT_POSITIONS = {8: 11, 9: 12, 12: 16, 13: 17, 14: 18, 15: 19}
-IGNORED_POSITIONS = (*range(2, 10), 14, 15, 28, 29, 30, 31)
+INPUT_POSITIONS = {8: 11, 9: 12, 10: 14, 11: 15, 12: 16, 13: 17, 14: 18, 15: 19}
+IGNORED_POSITIONS = (*range(2, 10), 28, 29, 30, 31)
 
 
 class InvalidFrame(ValueError):
@@ -49,11 +49,34 @@ def signal_actuation(outputs):
             'aspect': 'AZUL' if effective else 'VERMELHO'}
 
 
-def equipment_indication(data, has_repeater):
+def equipment_indication(data, has_repeater, role='PRINCIPAL'):
     """Registry configuration selects the rule; raw received outputs are preserved."""
-    if not has_repeater:
+    if not data:
+        return None
+    if role == 'DESVIO' or not has_repeater:
         return {'source': 'INPUTS_8_9', 'aspect': pair(data['inputs']['8'], data['inputs']['9'])}
     return {'source': 'OUTPUTS_1_2', 'aspect': signal_actuation(data['outputs'])['aspect']}
+
+
+def resolve_indications(devices):
+    """Apply secondary interlocking before mirroring final principal indications."""
+    principals = {d['token']: d for d in devices if d['equipmentRole'] == 'PRINCIPAL'}
+    result = {d['token']: equipment_indication(d.get('data'), d['hasRepeater'], d['equipmentRole'])
+              for d in devices if d['equipmentRole'] != 'REPETIDORA'}
+    for token, principal in principals.items():
+        blockers = [d['token'] for d in devices if d['equipmentRole'] == 'DESVIO'
+                    and d.get('principalForToken') == token and d.get('yardId') == principal.get('yardId')
+                    and d.get('data') and d['data']['inputs'].get('10') == 1]
+        if blockers:
+            result[token] = {'source': 'SECONDARY_INPUT_10', 'aspect': 'VERMELHO', 'blockers': sorted(blockers)}
+    for device in devices:
+        if device['equipmentRole'] != 'REPETIDORA':
+            continue
+        parent = principals.get(device.get('repeaterForToken'))
+        indication = result.get(parent['token']) if parent and parent.get('yardId') == device.get('yardId') else None
+        result[device['token']] = ({**indication, 'source': 'MIRROR_PRINCIPAL', 'referenceToken': parent['token']}
+                                   if indication else None)
+    return result
 
 
 def decode(payload):

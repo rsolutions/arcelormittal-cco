@@ -9,9 +9,10 @@ const indication = z.object({
   blue: bit,
 });
 const equipmentConfiguration = {
-  equipmentRole: z.enum(["PRINCIPAL", "REPETIDORA"]).default("PRINCIPAL"),
+  equipmentRole: z.enum(["PRINCIPAL", "DESVIO", "REPETIDORA"]).default("PRINCIPAL"),
   hasRepeater: z.boolean().default(true),
   repeaterForToken: z.string().length(8).nullable().default(null),
+  principalForToken: z.string().length(8).nullable().default(null),
 };
 export function signalActuation(outputs: { "1": 0 | 1; "2": 0 | 1 }) {
   const forcedRed = outputs["2"] === 1;
@@ -27,7 +28,16 @@ export const boardSchema = z
     protocol: z.literal("cco-board-v1"),
     token: z.string().length(8),
     loraAddress: z.number().int().min(0).max(65535),
-    inputs: z.object({ "8": bit, "9": bit, "12": bit, "13": bit, "14": bit, "15": bit }),
+    inputs: z.object({
+      "8": bit,
+      "9": bit,
+      "10": bit.nullable().default(null),
+      "11": bit.nullable().default(null),
+      "12": bit,
+      "13": bit,
+      "14": bit,
+      "15": bit,
+    }),
     outputs: z.object({ "1": bit, "2": bit }),
     analog: z.array(z.number().finite()).length(8),
     principal: indication.extend({ auxiliaryRed: bit, auxiliaryBlue: bit }),
@@ -109,9 +119,11 @@ export const identificationSchema = z.object({
 export type Identification = z.infer<typeof identificationSchema>;
 export type Equipment = z.infer<typeof equipmentSchema>;
 export type BoardData = z.infer<typeof boardSchema>;
-export function equipmentIndication(device: Pick<Equipment, "data" | "hasRepeater">) {
+export function equipmentIndication(
+  device: Pick<Equipment, "data" | "hasRepeater"> & Partial<Pick<Equipment, "equipmentRole">>,
+) {
   if (!device.data) return null;
-  if (device.hasRepeater) {
+  if (device.hasRepeater && device.equipmentRole !== "DESVIO") {
     return { source: "OUTPUTS_1_2" as const, aspect: signalActuation(device.data.outputs).aspect };
   }
   const red = device.data.inputs["8"];
@@ -125,6 +137,48 @@ export function equipmentIndication(device: Pick<Equipment, "data" | "hasRepeate
           ? ("VERMELHO" as const)
           : ("AZUL" as const),
   };
+}
+export interface ResolvedIndication {
+  source: "INPUTS_8_9" | "OUTPUTS_1_2" | "SECONDARY_INPUT_10" | "MIRROR_PRINCIPAL";
+  aspect: "AZUL" | "VERMELHO" | "INDEFINIDO";
+  referenceToken?: string;
+  blockers?: string[];
+}
+export function equipmentIndications(devices: Equipment[]) {
+  const result = new Map<string, ResolvedIndication | null>();
+  for (const device of devices)
+    if (device.equipmentRole !== "REPETIDORA")
+      result.set(device.token, equipmentIndication(device));
+  for (const principal of devices.filter((device) => device.equipmentRole === "PRINCIPAL")) {
+    const blockers = devices
+      .filter(
+        (device) =>
+          device.equipmentRole === "DESVIO" &&
+          device.principalForToken === principal.token &&
+          device.yardId === principal.yardId &&
+          device.data?.inputs["10"] === 1,
+      )
+      .map((device) => device.token)
+      .sort();
+    if (blockers.length)
+      result.set(principal.token, { source: "SECONDARY_INPUT_10", aspect: "VERMELHO", blockers });
+  }
+  for (const device of devices.filter((item) => item.equipmentRole === "REPETIDORA")) {
+    const principal = devices.find(
+      (item) =>
+        item.equipmentRole === "PRINCIPAL" &&
+        item.token === device.repeaterForToken &&
+        item.yardId === device.yardId,
+    );
+    const indication = principal ? result.get(principal.token) : null;
+    result.set(
+      device.token,
+      indication && principal
+        ? { ...indication, source: "MIRROR_PRINCIPAL", referenceToken: principal.token }
+        : null,
+    );
+  }
+  return result;
 }
 export interface TelemetrySnapshot {
   status: "DISCONNECTED" | "LOADING" | "CONNECTED" | "ERROR";
@@ -154,16 +208,23 @@ export function applyTelemetry(
   now = Date.now(),
 ): CcoState {
   const devices = snapshot.devices;
+  const indications = equipmentIndications(devices);
   const signals = state.signals.map((signal) => {
     const device = devices.find(
-      (d) =>
-        d.equipmentRole === "PRINCIPAL" &&
-        d.yardId === signal.yardId &&
-        d.signalLabel === signal.label,
+      (d) => d.yardId === signal.yardId && d.signalLabel === signal.label,
     );
     if (!device) return signal;
-    const online = equipmentOnline(device, snapshot, now);
-    const indication = equipmentIndication(device);
+    const reference =
+      device.equipmentRole === "REPETIDORA"
+        ? devices.find(
+            (item) =>
+              item.equipmentRole === "PRINCIPAL" &&
+              item.token === device.repeaterForToken &&
+              item.yardId === device.yardId,
+          )
+        : device;
+    const online = !!reference && equipmentOnline(reference, snapshot, now);
+    const indication = indications.get(device.token);
     return {
       ...signal,
       telemetry: device,
@@ -177,24 +238,30 @@ export function applyTelemetry(
         : indication?.aspect === "INDEFINIDO"
           ? ("FALHA" as const)
           : ("ONLINE" as const),
-      lastUpdate: device.receivedAt ? Date.parse(device.receivedAt) : 0,
+      lastUpdate: reference?.receivedAt ? Date.parse(reference.receivedAt) : 0,
       lastEvent: !online
         ? "Sem telemetria recente"
-        : indication?.source === "INPUTS_8_9"
-          ? `Retorno I8/I9: ${indication.aspect}`
-          : device.data?.outputs["2"] === 1
-            ? "Vermelho prioritário: Saída 2 = 1"
-            : `Acionamento pela Saída 1: ${indication?.aspect}`,
+        : indication?.source === "MIRROR_PRINCIPAL"
+          ? `Espelhando Principal ${indication.referenceToken}: ${indication.aspect}`
+          : indication?.source === "SECONDARY_INPUT_10"
+            ? `Vermelho por I10 do Desvio: ${indication.blockers?.join(", ")}`
+            : indication?.source === "INPUTS_8_9"
+              ? `Retorno I8/I9: ${indication.aspect}`
+              : device.data?.outputs["2"] === 1
+                ? "Vermelho prioritário: Saída 2 = 1"
+                : `Acionamento pela Saída 1: ${indication?.aspect}`,
     };
   });
   const alarms: Alarm[] = [];
   if (snapshot.status === "CONNECTED")
     for (const device of devices) {
-      const signal = signals.find(
-        (s) =>
-          s.telemetry?.token === device.token ||
-          (device.repeaterForToken && s.telemetry?.token === device.repeaterForToken),
-      );
+      const signal =
+        signals.find((s) => s.telemetry?.token === device.token) ??
+        signals.find(
+          (s) =>
+            s.telemetry?.token === device.token ||
+            (device.repeaterForToken && s.telemetry?.token === device.repeaterForToken),
+        );
       if (!signal) continue;
       const timestamp = device.receivedAt ? Date.parse(device.receivedAt) : now;
       const add = (type: string, description: string, severity: Alarm["severity"]) =>
@@ -213,7 +280,10 @@ export function applyTelemetry(
       if (!equipmentOnline(device, snapshot, now))
         add("SEM_TELEMETRIA", `${device.name}: sem atualização recente`, "ALTO");
       else {
-        if (equipmentIndication({ ...device, hasRepeater: false })?.aspect === "INDEFINIDO")
+        if (
+          device.equipmentRole !== "REPETIDORA" &&
+          equipmentIndication({ ...device, hasRepeater: false })?.aspect === "INDEFINIDO"
+        )
           add("RETORNO_INDEFINIDO", `${device.name}: retorno I8/I9 indefinido`, "ALTO");
         if (
           device.hasRepeater &&
