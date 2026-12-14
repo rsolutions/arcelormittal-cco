@@ -96,7 +96,45 @@ test("blue-to-blue is blue, a red indication withdraws the route, missing commun
   assert.equal(routeTone([signal(), signal({ aspect: "VERMELHO" })]), "BRANCA");
   assert.equal(routeTone([signal({ aspect: "VERMELHO" }), signal()]), "BRANCA");
   assert.equal(routeTone([signal(), signal({ status: "OFFLINE" })]), "CINZA");
+  assert.equal(routeTone([signal({ aspect: "VERMELHO" }), signal({ status: "OFFLINE" })]), "CINZA");
+  assert.equal(routeTone([signal({ status: "OFFLINE" }), signal({ aspect: "VERMELHO" })]), "CINZA");
   assert.equal(routeTone([]), "BRANCA");
+});
+
+test("disconnection makes only the associated siding grey, including each second siding", () => {
+  for (const index of [1, 2, 3, 4, 6, 7]) {
+    const layout = projectYardLayout(index, 0, 320);
+    const station = { ...yard, id: `PAT-${index}`, layout };
+    const signals = layout.signals.map((item, position) =>
+      signal({
+        id: `${station.id}-${position}`,
+        yardId: station.id,
+        label: item.label,
+        direction: item.direction,
+        position: item.point,
+        anchor: item.anchor,
+      }),
+    );
+    for (const label of layout.trackSignalLabels[1]!) {
+      const disconnected = signals.map((item) =>
+        item.label === label ? { ...item, status: "OFFLINE" as const } : item,
+      );
+      assert.equal(yardTrackTone(station, 1, disconnected), "CINZA");
+      assert.equal(yardTrackTone(station, 0, disconnected), "AZUL");
+      for (const aspect of ["AZUL", "VERMELHO"] as const) {
+        const reconnected = disconnected.map((item) =>
+          item.label === label ? { ...item, status: "ONLINE" as const, aspect } : item,
+        );
+        assert.equal(yardTrackTone(station, 1, reconnected), "BRANCA");
+      }
+    }
+    const unrelated = signal({
+      yardId: "ANOTHER-YARD",
+      label: layout.trackSignalLabels[1]![0]!,
+      status: "OFFLINE",
+    });
+    assert.equal(yardTrackTone(station, 1, [...signals, unrelated]), "BRANCA");
+  }
 });
 
 test("without a yard drawing the preceding main signal remains the approach boundary", () => {

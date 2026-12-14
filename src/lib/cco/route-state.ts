@@ -14,12 +14,12 @@ export function signalAspect(signal: Signal): Signal["aspect"] {
   return signal.aspect === "CINZA" ? "VERMELHO" : signal.aspect;
 }
 
-/** A stop withdraws the route; a missing indication makes it unknown. */
+/** Missing communication takes precedence over every connected indication. */
 export function routeTone(signals: readonly Signal[]): RouteTone {
   if (!signals.length) return "BRANCA";
   const aspects = signals.map(signalAspect);
-  if (aspects.includes("VERMELHO")) return "BRANCA";
   if (aspects.includes("CINZA")) return "CINZA";
+  if (aspects.includes("VERMELHO")) return "BRANCA";
   return "AZUL";
 }
 
@@ -32,17 +32,17 @@ export function yardSignals(yard: Yard, signals: readonly Signal[]): Signal[] {
     });
 }
 
-/** Only the second, lower siding has a fixed white presentation. */
+/** The second siding is white while connected; disconnection always makes it grey. */
 export function yardTrackTone(
   yard: Yard,
   trackIndex: number,
   signals: readonly Signal[],
 ): RouteTone {
-  if (trackIndex === 1) return "BRANCA";
   const labels = yard.layout?.trackSignalLabels[trackIndex] ?? [];
-  return routeTone(
+  const tone = routeTone(
     yardSignals(yard, signals).filter((signal) => labels.includes(signal.label ?? "")),
   );
+  return trackIndex === 1 && tone !== "CINZA" ? "BRANCA" : tone;
 }
 
 /** A right-side signal governs only its yard approach, up to the siding entry on its left. */
