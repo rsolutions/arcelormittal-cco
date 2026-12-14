@@ -44,8 +44,12 @@ export function yardTrackTone(
   );
 }
 
-/** Right-to-left routes use the principal track and the consecutive right-side signals. */
-export function mainRouteSpans(segment: TrackSegment, signals: readonly Signal[]): RouteSpan[] {
+/** A right-side signal governs only its yard approach, up to the siding entry on its left. */
+export function mainRouteSpans(
+  segment: TrackSegment,
+  signals: readonly Signal[],
+  yards: readonly Yard[] = [],
+): RouteSpan[] {
   const start = segment.points[0];
   const end = segment.points.at(-1);
   if (!start || !end) return [];
@@ -54,14 +58,27 @@ export function mainRouteSpans(segment: TrackSegment, signals: readonly Signal[]
       (signal) =>
         signal.line === segment.line && signal.direction === "OESTE" && signal.route !== "DESVIO",
     )
-    .sort((a, b) => a.position.x - b.position.x);
+    .sort((a, b) => (a.anchor?.x ?? a.position.x) - (b.anchor?.x ?? b.position.x));
+  const approaches = mainSignals.map((signal, index) => {
+    const endX = signal.anchor?.x ?? signal.position.x;
+    const previous = mainSignals[index - 1];
+    const previousX = previous ? (previous.anchor?.x ?? previous.position.x) : -Infinity;
+    // Use the shared drawing endpoint, including its lead-in and clearance.
+    // Never extend a red/unknown yard indication back into the previous yard.
+    const entryX = yards.find((yard) => yard.id === signal.yardId)?.layout?.tracks[0]?.[0]?.x;
+    return {
+      signal,
+      startX: entryX !== undefined && entryX < endX ? Math.max(entryX, previousX) : previousX,
+      endX,
+    };
+  });
   const minX = Math.min(start.x, end.x);
   const maxX = Math.max(start.x, end.x);
   const boundaries = [
     ...new Set([
       minX,
-      ...mainSignals
-        .map((signal) => signal.anchor?.x ?? signal.position.x)
+      ...approaches
+        .flatMap((approach) => [approach.startX, approach.endX])
         .filter((x) => x > minX && x < maxX),
       maxX,
     ]),
@@ -69,12 +86,13 @@ export function mainRouteSpans(segment: TrackSegment, signals: readonly Signal[]
   return boundaries.slice(0, -1).map((x, index) => {
     const nextX = boundaries[index + 1]!;
     const middle = (x + nextX) / 2;
-    const left = mainSignals.filter((signal) => signal.position.x <= middle).at(-1);
-    const right = mainSignals.find((signal) => signal.position.x >= middle);
-    // Westbound: the signal on the right governs the block up to the next signal
-    // on its left. A red indication must not also withdraw the approach behind it.
-    const controlling = right ?? left;
-    let tone = routeTone(controlling ? [controlling] : []);
+    const approach = approaches.find((item) => middle >= item.startX && middle < item.endX);
+    // The signal does not color the line beyond either end of its approach.
+    let tone: RouteTone = approach
+      ? routeTone([approach.signal])
+      : mainSignals.length
+        ? "AZUL"
+        : "BRANCA";
     if (["BLOQUEADO", "MANUTENCAO", "FALHA"].includes(segment.status)) tone = "BRANCA";
     if (segment.status === "SEM_COMUNICACAO") tone = "CINZA";
     const at = (px: number): Point => ({

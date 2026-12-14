@@ -99,7 +99,7 @@ test("blue-to-blue is blue, a red indication withdraws the route, missing commun
   assert.equal(routeTone([]), "BRANCA");
 });
 
-test("one red main signal withdraws only its next westbound block, never the approach behind it", () => {
+test("without a yard drawing the preceding main signal remains the approach boundary", () => {
   const signals = [
     signal(),
     signal({
@@ -140,6 +140,129 @@ test("one red main signal withdraws only its next westbound block, never the app
       (span) => span.tone === "BRANCA",
     ),
   );
+});
+
+const corridorYards: Yard[] = Array.from({ length: 10 }, (_, index) => ({
+  ...yard,
+  id: `PAT-${index}`,
+  position: { x: 60 + index * 280, y: 320 },
+  layout: projectYardLayout(index, 60 + index * 280, 320),
+}));
+const corridorSignals = corridorYards.flatMap((station) =>
+  station.layout!.signals.map((item, index) =>
+    signal({
+      id: `${station.id}-${index}`,
+      yardId: station.id,
+      label: item.label,
+      position: item.point,
+      anchor: item.anchor,
+      direction: item.direction,
+      route: item.route!,
+    }),
+  ),
+);
+const corridor = {
+  ...segment,
+  points: [
+    { x: 45, y: 320 },
+    { x: 2855, y: 320 },
+  ],
+};
+const toneAt = (spans: ReturnType<typeof mainRouteSpans>, x: number) =>
+  spans.find((span) => x >= span.points[0]!.x && x < span.points.at(-1)!.x)?.tone;
+
+test("BLEZI red 1D stops at the siding entry before reaching 2E, leaving the previous yard blue", () => {
+  const station = corridorYards[2]!;
+  const main = corridorSignals.find((item) => item.yardId === station.id && item.label === "1D")!;
+  const secondEntry = corridorSignals.find(
+    (item) => item.yardId === station.id && item.label === "2E",
+  )!;
+  const changed = corridorSignals.map((item) =>
+    item.id === main.id ? { ...item, aspect: "VERMELHO" as const } : item,
+  );
+  const spans = mainRouteSpans(corridor, changed, corridorYards);
+  const white = spans.filter((span) => span.tone === "BRANCA");
+  assert.equal(white[0]!.points[0]!.x, 672);
+  assert.equal(white.at(-1)!.points.at(-1)!.x, 861);
+  assert(secondEntry.anchor!.x < white[0]!.points[0]!.x);
+  assert.equal(toneAt(spans, 581), "AZUL");
+  assert.equal(toneAt(spans, secondEntry.anchor!.x), "AZUL");
+  assert.equal(toneAt(spans, 671), "AZUL");
+  assert.equal(toneAt(spans, 673), "BRANCA");
+  assert.equal(toneAt(spans, 862), "AZUL");
+  assert.equal(yardTrackTone(station, 0, changed), "AZUL");
+  assert.equal(yardTrackTone(station, 1, changed), "AZUL");
+});
+
+test("each yard uses its own shared siding endpoint without changing geometry or other approaches", () => {
+  const geometry = JSON.stringify(corridorYards);
+  for (const station of corridorYards) {
+    const main = corridorSignals.find((item) => item.yardId === station.id && item.label === "1D")!;
+    const entryX = station.layout!.tracks[0]![0]!.x;
+    const changed = corridorSignals.map((item) =>
+      item.id === main.id ? { ...item, aspect: "VERMELHO" as const } : item,
+    );
+    const spans = mainRouteSpans(corridor, changed, corridorYards);
+    const white = spans.filter((span) => span.tone === "BRANCA");
+    assert.equal(white[0]!.points[0]!.x, entryX);
+    assert.equal(white.at(-1)!.points.at(-1)!.x, main.anchor!.x);
+    assert.equal(toneAt(spans, entryX - 1), "AZUL");
+    assert.equal(toneAt(spans, main.anchor!.x + 1), "AZUL");
+  }
+  assert.equal(JSON.stringify(corridorYards), geometry);
+});
+
+test("a yard approach keeps its endpoints across track segments on either side of the row break", () => {
+  for (const index of [2, 4, 5]) {
+    const station = corridorYards[index]!;
+    const main = corridorSignals.find((item) => item.yardId === station.id && item.label === "1D")!;
+    const entry = station.layout!.tracks[0]![0]!.x;
+    const split = index === 2 ? 740 : index === 4 ? 1300 : 1600;
+    const changed = corridorSignals.map((item) =>
+      item.id === main.id ? { ...item, aspect: "VERMELHO" as const } : item,
+    );
+    const sections = [
+      [entry - 30, split],
+      [split, main.anchor!.x + 30],
+    ];
+    const white = sections.flatMap(([start, end]) =>
+      mainRouteSpans(
+        {
+          ...segment,
+          points: [
+            { x: start!, y: 320 },
+            { x: end!, y: 320 },
+          ],
+        },
+        changed,
+        corridorYards,
+      ).filter((span) => span.tone === "BRANCA"),
+    );
+    assert.deepEqual(
+      white.map((span) => span.points.map((point) => point.x)),
+      [
+        [entry, split],
+        [split, main.anchor!.x],
+      ],
+    );
+    assert.equal(toneAt(mainRouteSpans(corridor, changed, corridorYards), 1450), "AZUL");
+  }
+});
+
+test("offline and adjacent red signals remain confined to their individual yard approaches", () => {
+  const changed = corridorSignals.map((item) =>
+    item.label === "1D" && item.yardId === "PAT-2"
+      ? { ...item, status: "OFFLINE" as const }
+      : item.label === "1D" && item.yardId === "PAT-3"
+        ? { ...item, aspect: "VERMELHO" as const }
+        : item,
+  );
+  const spans = mainRouteSpans(corridor, changed, corridorYards);
+  assert.equal(toneAt(spans, 700), "CINZA");
+  assert.equal(toneAt(spans, 870), "AZUL");
+  assert.equal(toneAt(spans, 950), "AZUL");
+  assert.equal(toneAt(spans, 960), "BRANCA");
+  assert.equal(toneAt(spans, 1142), "AZUL");
 });
 
 test("a red entry signal withdraws only the siding; right-to-left remains on the main route", () => {

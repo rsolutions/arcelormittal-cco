@@ -174,7 +174,7 @@ export function RailwayMap({
                   <TrackSegmentShape
                     key={segment.id}
                     segment={segment}
-                    spans={mainRouteSpans(segment, state.signals)}
+                    spans={mainRouteSpans(segment, state.signals, state.yards)}
                     selected={isSelected("TRECHO", segment.id)}
                     dimmed={dimNonAlarm && segment.status === "NORMAL"}
                     onSelect={() => onSelect({ kind: "TRECHO", id: segment.id })}

@@ -48,6 +48,8 @@ Os 29 sinaleiros disponíveis são derivados de `YARDS`/`SIGNALS` do mapa, pelo 
 
 **Mapa em 10/12/2026:** os símbolos SC1/MC1 deixaram de ser desenhados. A geometria das linhas e o cadastro interno de desvios foram preservados. Em Gae Peter Town, 3E (`S-128`) e 2D (`S-129`) ocupam as posições dos antigos símbolos manuais esquerdo e direito. Os 27 IDs anteriores foram mantidos. Esses dois sinais controlam a coloração do desvio inferior; 2D tem direção oeste, mas está marcado como rota de desvio e não controla a linha principal.
 
+**Limite visual em 14/12/2026:** a marcação da linha principal continua à esquerda do sinal 1D. O branco por sinal vermelho termina na entrada esquerda do desvio do próprio pátio, antes de alcançar o 2E ao percorrer a linha para a esquerda. O limite usa o primeiro ponto da via de referência no desenho compartilhado, preservando os afastamentos visuais; não se estende até o 1D do pátio anterior nem à direita do sinal vermelho. O cinza por falta de comunicação usa o mesmo limite. Sinais 1E/2E e desvios continuam com suas próprias regras; estados de bloqueio/manutenção do trecho permanecem independentes.
+
 ## Acessos privados
 
 O primeiro acesso Superadmin é entregue em `/root/cco-mqtt-access/superadmin-login.json`, fora do GitHub. As demais contas são criadas no menu **Usuários**. Os antigos acessos compartilhados `cco-leitura`, `painel-admin` e `painel-superadmin` foram substituídos e não autenticam na API atual.
