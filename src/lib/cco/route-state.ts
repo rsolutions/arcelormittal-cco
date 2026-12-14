@@ -32,18 +32,6 @@ export function yardSignals(yard: Yard, signals: readonly Signal[]): Signal[] {
     });
 }
 
-/** Left-side entry signals define sidings, independently of the westbound main route. */
-export function yardTrackTone(
-  yard: Yard,
-  trackIndex: number,
-  signals: readonly Signal[],
-): RouteTone {
-  const labels = yard.layout?.trackSignalLabels[trackIndex] ?? [];
-  return routeTone(
-    yardSignals(yard, signals).filter((signal) => labels.includes(signal.label ?? "")),
-  );
-}
-
 /** A right-side signal governs only its yard approach, up to the siding entry on its left. */
 export function mainRouteSpans(
   segment: TrackSegment,

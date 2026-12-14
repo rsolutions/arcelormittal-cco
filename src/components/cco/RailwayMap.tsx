@@ -2,7 +2,7 @@ import { Crosshair, Maximize2, Minus, Plus } from "lucide-react";
 import { useCallback, useId, useRef, useState } from "react";
 import { locateObject } from "@/lib/cco/locate";
 import { SCHEMATIC_ROWS } from "@/lib/cco/schematic-layout";
-import { mainRouteSpans, signalAspect, yardTrackTone } from "@/lib/cco/route-state";
+import { mainRouteSpans, signalAspect } from "@/lib/cco/route-state";
 import type { CcoState, SelectedObject, ViewMode } from "@/lib/cco/types";
 import { DEFAULT_VIEWPORT, viewBoxString, zoomViewport, type Viewport } from "@/lib/cco/viewport";
 import {
@@ -156,9 +156,6 @@ export function RailwayMap({
                   <YardShape
                     key={yard.id}
                     yard={yard}
-                    trackTones={(yard.layout?.tracks ?? []).map((_, index) =>
-                      yardTrackTone(yard, index, state.signals),
-                    )}
                     detailed={detailed}
                     selected={isSelected("PATIO", yard.id)}
                     onSelect={() => onSelect({ kind: "PATIO", id: yard.id })}

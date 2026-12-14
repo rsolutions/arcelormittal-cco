@@ -1,12 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import {
-  mainRouteSpans,
-  routeTone,
-  signalAspect,
-  yardSignals,
-  yardTrackTone,
-} from "./route-state.ts";
+import { mainRouteSpans, routeTone, signalAspect, yardSignals } from "./route-state.ts";
 import { projectYardLayout } from "./yard-layouts.ts";
 import { simulatedSignalAspect } from "./simulation-aspect.ts";
 import type { Signal, TrackSegment, Yard } from "./types";
@@ -64,7 +58,7 @@ const bleziSignals = yard.layout!.signals.map((item, index) =>
   }),
 );
 
-test("ordinary simulated traffic keeps signals and their routes blue", () => {
+test("ordinary simulated traffic keeps signals and the main route blue", () => {
   const occupied = { ...segment, status: "OCUPADO" as const, occupancy: "3021" };
   const signals = bleziSignals.map((item) => ({
     ...item,
@@ -72,8 +66,6 @@ test("ordinary simulated traffic keeps signals and their routes blue", () => {
   }));
   assert(signals.every((item) => item.aspect === "AZUL"));
   assert(mainRouteSpans(occupied, signals).every((span) => span.tone === "AZUL"));
-  assert.equal(yardTrackTone(yard, 0, signals), "AZUL");
-  assert.equal(yardTrackTone(yard, 1, signals), "AZUL");
 });
 
 test("simulation still highlights explicit restrictions, failures and disconnections", () => {
@@ -190,8 +182,6 @@ test("BLEZI red 1D stops at the siding entry before reaching 2E, leaving the pre
   assert.equal(toneAt(spans, 671), "AZUL");
   assert.equal(toneAt(spans, 673), "BRANCA");
   assert.equal(toneAt(spans, 862), "AZUL");
-  assert.equal(yardTrackTone(station, 0, changed), "AZUL");
-  assert.equal(yardTrackTone(station, 1, changed), "AZUL");
 });
 
 test("each yard uses its own shared siding endpoint without changing geometry or other approaches", () => {
@@ -265,11 +255,10 @@ test("offline and adjacent red signals remain confined to their individual yard 
   assert.equal(toneAt(spans, 1142), "AZUL");
 });
 
-test("a red entry signal withdraws only the siding; right-to-left remains on the main route", () => {
+test("a red entry signal does not change the main route", () => {
   const signals = bleziSignals.map((item) =>
     item.label === "1E" ? { ...item, aspect: "VERMELHO" as const } : item,
   );
-  assert.equal(yardTrackTone(yard, 0, signals), "BRANCA");
   assert(
     mainRouteSpans(
       {
@@ -282,30 +271,14 @@ test("a red entry signal withdraws only the siding; right-to-left remains on the
       signals,
     ).every((span) => span.tone === "AZUL"),
   );
-  assert.equal(yardTrackTone(yard, 0, bleziSignals), "AZUL");
-  assert.equal(
-    yardTrackTone(
-      yard,
-      0,
-      bleziSignals.map((item) =>
-        item.label === "2E" ? { ...item, status: "OFFLINE" as const } : item,
-      ),
-    ),
-    "CINZA",
-  );
 });
 
-test("BLEZI exposes exactly its 1E, 2E, 3E and 1D; 3E controls its own spur", () => {
+test("BLEZI exposes exactly its 1E, 2E, 3E and 1D", () => {
   const signals = [...bleziSignals, signal({ id: "OTHER", yardId: "PAT-OTHER" })];
   assert.deepEqual(
     yardSignals(yard, signals).map((item) => item.label),
     ["1E", "2E", "3E", "1D"],
   );
-  const restricted = signals.map((item) =>
-    item.label === "3E" ? { ...item, aspect: "VERMELHO" as const } : item,
-  );
-  assert.equal(yardTrackTone(yard, 0, restricted), "AZUL");
-  assert.equal(yardTrackTone(yard, 1, restricted), "BRANCA");
 });
 
 test("yard tracks retain their original drawing clearances and documented dimensions", () => {
@@ -374,8 +347,6 @@ test("Gae Peter Town lower siding signals do not withdraw the principal route", 
     const restricted = all.map((item) =>
       item.label === label ? { ...item, aspect: "VERMELHO" as const } : item,
     );
-    assert.equal(yardTrackTone(station, 0, restricted), "AZUL");
-    assert.equal(yardTrackTone(station, 1, restricted), "BRANCA");
     assert(mainRouteSpans(segment, restricted).every((span) => span.tone === "AZUL"));
   }
 });

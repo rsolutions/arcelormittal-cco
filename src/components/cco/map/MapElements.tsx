@@ -1,5 +1,5 @@
 import { pathFrom, pointAt, headingAt, formatKm } from "@/lib/cco/geometry";
-import { signalAspect, type RouteSpan, type RouteTone } from "@/lib/cco/route-state";
+import { signalAspect, type RouteSpan } from "@/lib/cco/route-state";
 import type {
   KmMarker,
   RailSwitch,
@@ -411,8 +411,7 @@ export function YardShape({
   onHover,
   selected,
   detailed,
-  trackTones,
-}: MapItemProps & { yard: Yard; trackTones: RouteTone[] }) {
+}: MapItemProps & { yard: Yard }) {
   const layout = yard.layout;
   const tracks = layout?.tracks ?? [yard.siding ?? []];
   const label = layout?.labelPoint ?? {
@@ -437,12 +436,12 @@ export function YardShape({
         fill="transparent"
       />
       {tracks.map((points, index) => (
-        <g key={index} data-yard-track={index} data-route-state={trackTones[index] ?? "BRANCA"}>
+        <g key={index} data-yard-track={index} data-route-state="BRANCA">
           <path d={pathFrom(points)} stroke="transparent" strokeWidth={20} fill="none" />
           <path d={pathFrom(points)} stroke="var(--rail-dim)" strokeWidth={5} fill="none" />
           <path
             d={pathFrom(points)}
-            stroke={routeColor[trackTones[index] ?? "BRANCA"]}
+            stroke={routeColor.BRANCA}
             strokeWidth={selected ? 5 : 4}
             strokeLinecap="round"
             fill="none"
