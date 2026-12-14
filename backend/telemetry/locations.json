@@ -84,6 +84,12 @@
     "signalId": "S-112"
   },
   {
+    "yardId": "PAT-GRE",
+    "yardName": "GREBO",
+    "signalLabel": "3E",
+    "signalId": "S-130"
+  },
+  {
     "yardId": "PAT-BAK",
     "yardName": "BAKHON",
     "signalLabel": "1E",

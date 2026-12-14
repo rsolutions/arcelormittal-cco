@@ -32,6 +32,19 @@ export function yardSignals(yard: Yard, signals: readonly Signal[]): Signal[] {
     });
 }
 
+/** Only the second, lower siding has a fixed white presentation. */
+export function yardTrackTone(
+  yard: Yard,
+  trackIndex: number,
+  signals: readonly Signal[],
+): RouteTone {
+  if (trackIndex === 1) return "BRANCA";
+  const labels = yard.layout?.trackSignalLabels[trackIndex] ?? [];
+  return routeTone(
+    yardSignals(yard, signals).filter((signal) => labels.includes(signal.label ?? "")),
+  );
+}
+
 /** A right-side signal governs only its yard approach, up to the siding entry on its left. */
 export function mainRouteSpans(
   segment: TrackSegment,

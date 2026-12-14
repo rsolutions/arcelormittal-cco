@@ -44,13 +44,15 @@ As posições são **campos separados por `|`, contados a partir de 1**, incluin
 
 `equipment.indication` na API contém `source=INPUTS_8_9` para Principal sem repetidora e Desvio; `source=OUTPUTS_1_2` para a regra anterior da Principal com repetidora; `source=SECONDARY_INPUT_10` e `blockers` para bloqueio por Desvio; ou `source=MIRROR_PRINCIPAL` e `referenceToken` para Repetidora. O bloqueio é calculado antes do espelhamento. `data.actuation` continua sendo a projeção das saídas recebidas; não é a indicação final de todos os papéis. Mudar o cadastro aplica a regra imediatamente, sem reescrever histórico ou horários de recebimento.
 
-Os 29 sinaleiros disponíveis são derivados de `YARDS`/`SIGNALS` do mapa, pelo script `scripts/equipment-catalog.cjs`. Os pontos operacionais desta versão são pátios; a interface usa o rótulo Estação / pátio. O cadastro não modifica geometria.
+Os 30 sinaleiros disponíveis são derivados de `YARDS`/`SIGNALS` do mapa, pelo script `scripts/equipment-catalog.cjs`. Os pontos operacionais desta versão são pátios; a interface usa o rótulo Estação / pátio. O cadastro não modifica geometria.
 
 **Mapa em 10/12/2026:** os símbolos SC1/MC1 deixaram de ser desenhados. A geometria das linhas e o cadastro interno de desvios foram preservados. Em Gae Peter Town, 3E (`S-128`) e 2D (`S-129`) ocupam as posições dos antigos símbolos manuais esquerdo e direito. Os 27 IDs anteriores foram mantidos. Esses dois sinais pertencem ao desvio inferior; 2D tem direção oeste, mas está marcado como rota de desvio e não controla a linha principal.
 
 **Limite visual em 14/12/2026:** a marcação da linha principal continua à esquerda do sinal 1D. O branco por sinal vermelho termina na entrada esquerda do desvio do próprio pátio, antes de alcançar o 2E ao percorrer a linha para a esquerda. O limite usa o primeiro ponto da via de referência no desenho compartilhado, preservando os afastamentos visuais; não se estende até o 1D do pátio anterior nem à direita do sinal vermelho. O cinza por falta de comunicação usa o mesmo limite. Estados de bloqueio/manutenção do trecho permanecem independentes.
 
-**Desvios em 14/12/2026:** todas as vias de desvio desenhadas dentro dos pátios permanecem brancas, incluindo as vias de cruzamento e os ramais inferiores, mesmo com sinais azuis ou sem comunicação. A cor fixa é somente da via desenhada: os sinais mantêm seus estados azul, vermelho e cinza, e a linha principal mantém a regra de indicação e os limites acima. Geometria, afastamentos, vínculos e telemetria são preservados.
+**Desvios em 14/12/2026:** somente o segundo desvio de cada pátio, desenhado abaixo do primeiro, permanece sempre branco, mesmo com sinais azuis ou sem comunicação. O primeiro desvio volta a seguir os sinais associados: azul, branco por vermelho ou cinza por perda de comunicação. Os sinais mantêm seus estados azul, vermelho e cinza, e a linha principal mantém a regra de indicação e os limites acima. Geometria, afastamentos, vínculos e telemetria são preservados.
+
+**Grebo — 3E em 14/12/2026:** o segundo desvio recebeu um sinal 3E (`S-130`) na mesma posição relativa do 3E de Blezi, com rota de desvio e direção leste. Ele fica disponível para vínculo de token em GREBO, seguindo as mesmas regras de leitura e cadastro dos demais sinais. O traçado inferior permanece branco independentemente de sua indicação. Os 29 IDs anteriores foram preservados.
 
 ## Acessos privados
 

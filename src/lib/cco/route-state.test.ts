@@ -1,6 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { mainRouteSpans, routeTone, signalAspect, yardSignals } from "./route-state.ts";
+import {
+  mainRouteSpans,
+  routeTone,
+  signalAspect,
+  yardSignals,
+  yardTrackTone,
+} from "./route-state.ts";
 import { projectYardLayout } from "./yard-layouts.ts";
 import { simulatedSignalAspect } from "./simulation-aspect.ts";
 import type { Signal, TrackSegment, Yard } from "./types";
@@ -66,6 +72,8 @@ test("ordinary simulated traffic keeps signals and the main route blue", () => {
   }));
   assert(signals.every((item) => item.aspect === "AZUL"));
   assert(mainRouteSpans(occupied, signals).every((span) => span.tone === "AZUL"));
+  assert.equal(yardTrackTone(yard, 0, signals), "AZUL");
+  assert.equal(yardTrackTone(yard, 1, signals), "BRANCA");
 });
 
 test("simulation still highlights explicit restrictions, failures and disconnections", () => {
@@ -259,6 +267,14 @@ test("a red entry signal does not change the main route", () => {
   const signals = bleziSignals.map((item) =>
     item.label === "1E" ? { ...item, aspect: "VERMELHO" as const } : item,
   );
+  assert.equal(yardTrackTone(yard, 0, signals), "BRANCA");
+  assert.equal(yardTrackTone(yard, 1, signals), "BRANCA");
+  assert.equal(yardTrackTone(yard, 0, bleziSignals), "AZUL");
+  const offline = bleziSignals.map((item) =>
+    item.label === "2E" ? { ...item, status: "OFFLINE" as const } : item,
+  );
+  assert.equal(yardTrackTone(yard, 0, offline), "CINZA");
+  assert.equal(yardTrackTone(yard, 1, offline), "BRANCA");
   assert(
     mainRouteSpans(
       {
@@ -302,6 +318,22 @@ test("BLEZI and the other manual spurs use the same left-hand entry as Grebo", (
     assert.equal(manual.point.x, 115);
     assert.equal(manual.symbolPoint.x, 103);
   }
+});
+
+test("Grebo has its own 3E on the second siding, matching Blezi without moving existing signals", () => {
+  const grebo = projectYardLayout(3, 0, 320);
+  const blezi = projectYardLayout(2, 0, 320);
+  const added = grebo.signals.find((item) => item.label === "3E")!;
+  const reference = blezi.signals.find((item) => item.label === "3E")!;
+  assert.equal(added.technicalId, "S-130");
+  assert.equal(added.direction, "LESTE");
+  assert.equal(added.route, "DESVIO");
+  assert.deepEqual(added.point, reference.point);
+  assert.deepEqual(added.anchor, reference.anchor);
+  assert.deepEqual(added.labelPoint, reference.labelPoint);
+  assert.deepEqual(grebo.trackSignalLabels, [["1E", "2E"], ["3E"]]);
+  assert.deepEqual(grebo.tracks[1], blezi.tracks[1]);
+  assert.equal(grebo.signals.length, 4);
 });
 
 test("Gae Peter Town has horizontal lead-ins on both sides of its double manual crossover", () => {

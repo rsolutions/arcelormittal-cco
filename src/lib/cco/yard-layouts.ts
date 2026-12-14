@@ -92,14 +92,11 @@ export function projectYardLayout(index: number, origin: number, mainY: number):
     // All manual spurs share Grebo's left-hand entry and the original eight-unit gap.
     const start = 115;
     layout.tracks.push([p(start - 15, 88), p(start, 88), p(start + 30, 160), p(start + 51, 160)]);
-    layout.trackSignalLabels.push(
-      index === 3 ? ["1E", "2E"] : [[2, 7].includes(index) ? "3E" : "2E"],
-    );
+    const secondaryLabel = [2, 3, 7].includes(index) ? "3E" : "2E";
+    layout.trackSignalLabels.push([secondaryLabel]);
     key(start, 88, start + 10, 112, start - 12, 108, "MC1", true);
-    if (index !== 3) {
-      signal(start - 28, 134, [2, 7].includes(index) ? "3E" : "2E");
-      dimension(start - 28, start - 12, 188, "5 m");
-    }
+    signal(start - 28, 134, secondaryLabel, false, index === 3 ? "S-130" : undefined);
+    dimension(start - 28, start - 12, 188, "5 m");
     const distances: Record<number, string> = {
       2: "1100 m",
       3: "200 m",
