@@ -291,7 +291,7 @@ export function EquipmentIdentificationDialog({
                   <p className="text-xs text-muted-foreground">
                     {equipmentRole === "REPETIDORA"
                       ? "A Repetidora espelha a indicação final da Principal no seu próprio sinaleiro."
-                      : "O Desvio segue I8/I9; seu I10 em 1 força a Principal selecionada para vermelho."}
+                      : "O Desvio segue I8/I9. Seu sinal vermelho força a Principal selecionada para vermelho; I10 não interfere."}
                   </p>
                 </>
               ) : null}
@@ -340,8 +340,8 @@ export function EquipmentIdentificationDialog({
                     {linkedRepeater
                       ? `Placa repetidora vinculada: ${linkedRepeater.token}. Remova o vínculo para desmarcar.`
                       : hasRepeater
-                        ? "Com repetidora: mantém a regra das Saídas 1 e 2, sujeita ao bloqueio I10 dos Desvios."
-                        : "Sem repetidora: I8 define vermelho e I9 azul, com prioridade do bloqueio I10 dos Desvios."}
+                        ? "Com repetidora: segue as Saídas 1 e 2. Sinal vermelho de um Desvio vinculado tem prioridade."
+                        : "Sem repetidora: segue I8/I9. Sinal vermelho de um Desvio vinculado tem prioridade."}
                   </p>
                 </>
               ) : null}

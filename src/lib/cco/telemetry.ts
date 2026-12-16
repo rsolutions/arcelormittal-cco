@@ -139,12 +139,15 @@ export function equipmentIndication(
   };
 }
 export interface ResolvedIndication {
-  source: "INPUTS_8_9" | "OUTPUTS_1_2" | "SECONDARY_INPUT_10" | "MIRROR_PRINCIPAL";
+  source: "INPUTS_8_9" | "OUTPUTS_1_2" | "SECONDARY_SIGNAL_RED" | "MIRROR_PRINCIPAL";
   aspect: "AZUL" | "VERMELHO" | "INDEFINIDO";
   referenceToken?: string;
   blockers?: string[];
 }
-export function equipmentIndications(devices: Equipment[]) {
+export function equipmentIndications(
+  devices: Equipment[],
+  isOnline: (device: Equipment) => boolean = (device) => device.online,
+) {
   const result = new Map<string, ResolvedIndication | null>();
   for (const device of devices)
     if (device.equipmentRole !== "REPETIDORA")
@@ -156,12 +159,13 @@ export function equipmentIndications(devices: Equipment[]) {
           device.equipmentRole === "DESVIO" &&
           device.principalForToken === principal.token &&
           device.yardId === principal.yardId &&
-          device.data?.inputs["10"] === 1,
+          isOnline(device) &&
+          ["VERMELHO", "INDEFINIDO"].includes(result.get(device.token)?.aspect ?? ""),
       )
       .map((device) => device.token)
       .sort();
     if (blockers.length)
-      result.set(principal.token, { source: "SECONDARY_INPUT_10", aspect: "VERMELHO", blockers });
+      result.set(principal.token, { source: "SECONDARY_SIGNAL_RED", aspect: "VERMELHO", blockers });
   }
   for (const device of devices.filter((item) => item.equipmentRole === "REPETIDORA")) {
     const principal = devices.find(
@@ -208,7 +212,9 @@ export function applyTelemetry(
   now = Date.now(),
 ): CcoState {
   const devices = snapshot.devices;
-  const indications = equipmentIndications(devices);
+  const indications = equipmentIndications(devices, (device) =>
+    equipmentOnline(device, snapshot, now),
+  );
   const signals = state.signals.map((signal) => {
     const device = devices.find(
       (d) => d.yardId === signal.yardId && d.signalLabel === signal.label,
@@ -243,8 +249,8 @@ export function applyTelemetry(
         ? "Sem telemetria recente"
         : indication?.source === "MIRROR_PRINCIPAL"
           ? `Espelhando Principal ${indication.referenceToken}: ${indication.aspect}`
-          : indication?.source === "SECONDARY_INPUT_10"
-            ? `Vermelho por I10 do Desvio: ${indication.blockers?.join(", ")}`
+          : indication?.source === "SECONDARY_SIGNAL_RED"
+            ? `Vermelho pelo sinal do Desvio: ${indication.blockers?.join(", ")}`
             : indication?.source === "INPUTS_8_9"
               ? `Retorno I8/I9: ${indication.aspect}`
               : device.data?.outputs["2"] === 1

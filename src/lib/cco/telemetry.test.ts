@@ -270,7 +270,7 @@ test("Desvio always uses its own I8/I9 regardless of output values or repeater f
   );
 });
 
-test("I10 on a linked secondary forces the principal and its own-signal repeater red, then zero releases the rule", () => {
+test("a red Desvio restricts its principal and repeater by I8/I9, independently of I10", () => {
   const principal: Equipment = { ...device, hasRepeater: false };
   const secondary: Equipment = {
     ...device,
@@ -301,19 +301,39 @@ test("I10 on a linked secondary forces the principal and its own-signal repeater
   let result = applyTelemetry(source, { ...snapshot, devices }, now);
   assert.deepEqual(
     result.signals.map((s) => s.aspect),
-    ["VERMELHO", "AZUL", "VERMELHO"],
+    ["AZUL", "AZUL", "AZUL"],
   );
-  assert.equal(equipmentIndications(devices).get(device.token)?.source, "SECONDARY_INPUT_10");
-  devices = [
-    repeater,
-    { ...secondary, data: { ...secondary.data!, inputs: { ...secondary.data!.inputs, "10": 0 } } },
-    principal,
-  ];
+  assert.equal(equipmentIndications(devices).get(device.token)?.source, "INPUTS_8_9");
+  const redSecondary: Equipment = {
+    ...secondary,
+    data: { ...secondary.data!, inputs: { ...secondary.data!.inputs, "8": 1, "9": 0 } },
+  };
+  for (const input10 of [0, 1] as const) {
+    const child = {
+      ...redSecondary,
+      data: { ...redSecondary.data!, inputs: { ...redSecondary.data!.inputs, "10": input10 } },
+    };
+    devices = [repeater, child, principal];
+    result = applyTelemetry(source, { ...snapshot, devices }, now);
+    assert.deepEqual(
+      result.signals.map((s) => s.aspect),
+      ["VERMELHO", "VERMELHO", "VERMELHO"],
+    );
+    assert.equal(equipmentIndications(devices).get(device.token)?.source, "SECONDARY_SIGNAL_RED");
+  }
+  devices = [repeater, { ...redSecondary, online: false }, principal];
   result = applyTelemetry(source, { ...snapshot, devices }, now);
   assert.deepEqual(
     result.signals.map((s) => s.aspect),
-    ["AZUL", "AZUL", "AZUL"],
+    ["AZUL", "CINZA", "AZUL"],
   );
+  const stale = { ...redSecondary, receivedAt: new Date(now - 661000).toISOString() };
+  result = applyTelemetry(source, { ...snapshot, devices: [repeater, stale, principal] }, now);
+  assert.deepEqual(
+    result.signals.map((s) => s.aspect),
+    ["AZUL", "CINZA", "AZUL"],
+  );
+  devices = [repeater, secondary, principal];
   result = applyTelemetry(
     source,
     {
@@ -326,6 +346,54 @@ test("I10 on a linked secondary forces the principal and its own-signal repeater
     result.signals.map((s) => s.aspect),
     ["CINZA", "AZUL", "CINZA"],
   );
-  const foreign = { ...secondary, yardId: "OTHER" };
+  const foreign = { ...redSecondary, yardId: "OTHER" };
   assert.equal(equipmentIndications([principal, foreign]).get(principal.token)?.aspect, "AZUL");
+  const ownRed: Equipment = {
+    ...principal,
+    data: { ...data, inputs: { ...data.inputs, "8": 1, "9": 0 } },
+  };
+  result = applyTelemetry(source, { ...snapshot, devices: [repeater, secondary, ownRed] }, now);
+  assert.deepEqual(
+    result.signals.map((s) => s.aspect),
+    ["VERMELHO", "AZUL", "VERMELHO"],
+  );
+  const withRepeater = { ...principal, hasRepeater: true };
+  result = applyTelemetry(
+    source,
+    { ...snapshot, devices: [repeater, secondary, withRepeater] },
+    now,
+  );
+  assert.deepEqual(
+    result.signals.map((s) => s.aspect),
+    ["AZUL", "AZUL", "AZUL"],
+  );
+  const priorityRed = {
+    ...withRepeater,
+    data: { ...data, outputs: { "1": 1 as const, "2": 1 as const } },
+  };
+  result = applyTelemetry(
+    source,
+    { ...snapshot, devices: [repeater, secondary, priorityRed] },
+    now,
+  );
+  assert.deepEqual(
+    result.signals.map((s) => s.aspect),
+    ["VERMELHO", "AZUL", "VERMELHO"],
+  );
+  const undefinedSecondary = {
+    ...secondary,
+    data: {
+      ...secondary.data!,
+      inputs: { ...secondary.data!.inputs, "8": 0 as const, "9": 0 as const },
+    },
+  };
+  result = applyTelemetry(
+    source,
+    { ...snapshot, devices: [repeater, undefinedSecondary, principal] },
+    now,
+  );
+  assert.deepEqual(
+    result.signals.map((s) => s.aspect),
+    ["VERMELHO", "VERMELHO", "VERMELHO"],
+  );
 });

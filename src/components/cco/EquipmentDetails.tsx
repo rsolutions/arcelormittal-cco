@@ -50,7 +50,9 @@ export function EquipmentDetails({ device }: { device: Equipment }) {
   const online = equipmentOnline(device, snapshot);
   const data = device.data;
   const actuation = data ? signalActuation(data.outputs) : null;
-  const indication = equipmentIndications(snapshot.devices).get(device.token);
+  const indication = equipmentIndications(snapshot.devices, (other) =>
+    equipmentOnline(other, snapshot),
+  ).get(device.token);
   const reference = snapshot.devices.find(
     (other) =>
       other.equipmentRole === "PRINCIPAL" &&
@@ -133,11 +135,11 @@ export function EquipmentDetails({ device }: { device: Equipment }) {
         <>
           {device.equipmentRole !== "REPETIDORA" ? (
             <div className="grid gap-2">
-              {indication?.source === "SECONDARY_INPUT_10" ? (
+              {indication?.source === "SECONDARY_SIGNAL_RED" ? (
                 <Indication
                   name="Principal · bloqueio por Desvio"
                   aspect="VERMELHO"
-                  description={`I10 = 1 no último retorno do(s) Desvio(s): ${indication.blockers?.join(", ")}`}
+                  description={`Sinal vermelho no(s) Desvio(s): ${indication.blockers?.join(", ")}. O I10 não define este bloqueio.`}
                 />
               ) : !device.hasRepeater || device.equipmentRole === "DESVIO" ? (
                 <Indication
@@ -212,7 +214,7 @@ export function EquipmentDetails({ device }: { device: Equipment }) {
               {device.equipmentRole === "DESVIO" ? (
                 <>
                   <Value
-                    label="I10 · bloqueio da Principal"
+                    label="I10 · retorno secundário"
                     value={data.inputs["10"] ?? "Não informado"}
                   />
                   <Value

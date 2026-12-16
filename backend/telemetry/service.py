@@ -74,6 +74,14 @@ def worker():
             delay = min(delay*2, 30)
 
 
+def device_online(received_at, data, now):
+    if not received_at or not data:
+        return False
+    age = (now-received_at).total_seconds()
+    source_age = now.timestamp()-data['deviceTimestamp']
+    return 0 <= age <= 660 and -60 <= source_age <= 660
+
+
 def equipment(account):
     with connect() as conn:
         rows = conn.execute('''SELECT r.token,r.name,r.yard_id,r.signal_label,
@@ -88,9 +96,7 @@ def equipment(account):
     devices = []
     for row in rows:
         age = (now-row['received_at']).total_seconds() if row['received_at'] else None
-        source_age = now.timestamp()-row['data']['deviceTimestamp'] if row['data'] else None
-        online = (age is not None and 0 <= age <= 660
-                  and source_age is not None and -60 <= source_age <= 660)
+        online = device_online(row['received_at'], row['data'], now)
         devices.append({'token': row['token'], 'name': row['name'], 'yardId': row['yard_id'],
                         'equipmentRole': row['equipment_role'], 'hasRepeater': row['has_repeater'],
                         'repeaterForToken': row['repeater_for_token'],
@@ -124,11 +130,14 @@ def identification(conn):
           r.principal_for_token AS "principalForToken",r.yard_id AS "yardId",r.enabled
           FROM telemetry.device_latest d LEFT JOIN telemetry.device_registry r USING(token)
           ORDER BY d.received_at DESC''').fetchall()
+        now = datetime.now(timezone.utc)
+        for row in observed:
+            row['online'] = device_online(row['receivedAt'], row['data'], now)
         indications=resolve_indications([row for row in observed if row['enabled']])
         for row in observed:
             indication=indications.get(row['token']) or (equipment_indication(row['data'],row['hasRepeater'],row['equipmentRole']) if row['equipmentRole']!='REPETIDORA' else None)
             row['principalAspect']=indication['aspect'] if indication else 'INDEFINIDO'
-            row.pop('data');row.pop('enabled');row.pop('yardId')
+            row.pop('data');row.pop('enabled');row.pop('yardId');row.pop('online')
         audit=conn.execute('''SELECT id,changed_at AS "changedAt",actor,role,action,token,
           before_state AS "beforeState",after_state AS "afterState"
           FROM telemetry.binding_audit ORDER BY id DESC LIMIT 20''').fetchall()

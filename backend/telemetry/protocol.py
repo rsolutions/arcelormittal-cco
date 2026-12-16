@@ -59,16 +59,17 @@ def equipment_indication(data, has_repeater, role='PRINCIPAL'):
 
 
 def resolve_indications(devices):
-    """Apply secondary interlocking before mirroring final principal indications."""
+    """A connected red siding signal restricts its principal; I10 is diagnostic only."""
     principals = {d['token']: d for d in devices if d['equipmentRole'] == 'PRINCIPAL'}
     result = {d['token']: equipment_indication(d.get('data'), d['hasRepeater'], d['equipmentRole'])
               for d in devices if d['equipmentRole'] != 'REPETIDORA'}
     for token, principal in principals.items():
         blockers = [d['token'] for d in devices if d['equipmentRole'] == 'DESVIO'
                     and d.get('principalForToken') == token and d.get('yardId') == principal.get('yardId')
-                    and d.get('data') and d['data']['inputs'].get('10') == 1]
+                    and d.get('online', True) and result.get(d['token'])
+                    and result[d['token']]['aspect'] in ('VERMELHO', 'INDEFINIDO')]
         if blockers:
-            result[token] = {'source': 'SECONDARY_INPUT_10', 'aspect': 'VERMELHO', 'blockers': sorted(blockers)}
+            result[token] = {'source': 'SECONDARY_SIGNAL_RED', 'aspect': 'VERMELHO', 'blockers': sorted(blockers)}
     for device in devices:
         if device['equipmentRole'] != 'REPETIDORA':
             continue

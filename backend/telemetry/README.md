@@ -22,12 +22,12 @@ Configuração inicial de teste: **FFFFFFFF → MOKRA / 1E (E1), sentido Bakhon*
 No menu **Identificar equipamentos**, um Admin ou Superadmin escolhe a **Função da placa**:
 
 - **Principal:** selecionar pátio e sinaleiro. A marcação **Possui sinal de repetidora** determina a regra de cor. Sem essa marcação, somente I8/I9 são usados; as saídas não são exibidas nos detalhes. A marcação pode manter a configuração anterior de uma controladora com repetidora integrada.
-- **Desvio:** selecionar pátio, **Principal de referência** do mesmo pátio e um **Sinaleiro** próprio. Sua cor sempre segue I8/I9, independentemente das saídas. I10 em 1 bloqueia a Principal selecionada em vermelho; I10 em 0 retira esse bloqueio e mantém a regra normal da Principal. I11 é exibido como retorno secundário, sem regra adicional de cor.
-- **Repetidora:** selecionar pátio, **Principal de referência** do mesmo pátio e um **Sinaleiro** próprio, diferente do da Principal. Seu sinal espelha a indicação final da referência, inclusive o bloqueio por Desvio. Entradas e saídas da Repetidora não definem sua cor. Uma Principal pode ter várias Repetidoras em sinaleiros diferentes; a marcação de repetidora é ativada automaticamente.
+- **Desvio:** selecionar pátio, **Principal de referência** do mesmo pátio e um **Sinaleiro** próprio. Sua cor sempre segue I8/I9, independentemente das saídas. Se o sinal do Desvio ficar vermelho, a Principal selecionada também fica vermelha. Desvio azul mantém a regra própria da Principal, mesmo com I10 em 1. I10/I11 são retornos secundários para consulta, sem prioridade de cor.
+- **Repetidora:** selecionar pátio, **Principal de referência** do mesmo pátio e um **Sinaleiro** próprio, diferente do da Principal. Seu sinal espelha a indicação final da referência, inclusive o vermelho causado por um sinal de Desvio. Entradas e saídas da Repetidora não definem sua cor. Uma Principal pode ter várias Repetidoras em sinaleiros diferentes; a marcação de repetidora é ativada automaticamente.
 
 Referências entre pátios diferentes, autorreferência, referência a Desvio/Repetidora e uso do mesmo sinaleiro da Principal são recusados. Mudar o sinaleiro da Principal dentro do pátio preserva os sinaleiros próprios das dependentes. Para mudar o pátio ou a função de uma Principal com dependentes, desvincular antes essas placas. Substituir/remover a Principal desativa também seus Desvios e Repetidoras. Remover a última Repetidora desmarca a Principal para voltar à regra I8/I9; remover uma entre várias não desmarca. Histórico bruto e dados de cada token são preservados; todas as alterações entram na auditoria e compartilham a revisão do cadastro.
 
-O bloqueio usa o **último I10 recebido** do Desvio e permanece enquanto esse valor for 1, até receber 0 ou remover o vínculo. Perda de comunicação do Desvio não libera automaticamente o bloqueio. Vários Desvios podem bloquear a mesma Principal: basta um com I10 em 1. A Repetidora acompanha também a disponibilidade da Principal: referência desatualizada/sem comunicação deixa ambos cinza; a comunicação própria da Repetidora continua visível separadamente nos detalhes.
+**Regra revista em 16/12/2026:** a prioridade usa a **cor do sinal do Desvio conectado**, calculada por I8/I9, e não o I10. Em YILA, 2E azul permite que 1E siga sua própria regra; 2E vermelho força 1E para vermelho. Um retorno indefinido de I8/I9 já é apresentado como falha vermelha e também restringe a Principal. Vários Desvios podem referenciar a mesma Principal: basta um sinal vermelho para aplicar essa prioridade. Um Desvio sem comunicação/dados recentes aparece cinza e não cria um bloqueio por vermelho histórico. A Repetidora acompanha a indicação e a disponibilidade da Principal: referência desatualizada/sem comunicação deixa ambos cinza; a comunicação própria da Repetidora continua visível separadamente nos detalhes.
 
 ### Regra para placas sem repetidora — 10/12/2026
 
@@ -40,9 +40,9 @@ As posições são **campos separados por `|`, contados a partir de 1**, incluin
 | 0 | 0 | Retorno indefinido; falha com sinal vermelho e rota branca |
 | 1 | 1 | Retorno indefinido; falha com sinal vermelho e rota branca |
 
-**Output 1 e Output 2 não interferem nessa regra.** A tabela vale também para o Desvio. Auxiliares não definem essa cor. O bloqueio por I10 de um Desvio vinculado prevalece sobre a regra normal da Principal. Não se geram alertas de repetidora inexistente nem se mostram suas correntes/entradas nos detalhes. Dados antigos ou indisponíveis continuam deixando o sinal cinza. A recepção bruta continua preservando a mensagem completa; a configuração não inventa nem altera valores recebidos.
+**Output 1 e Output 2 não interferem nessa regra.** A tabela vale também para o Desvio. Auxiliares não definem essa cor. O sinal vermelho de um Desvio vinculado prevalece sobre a regra normal da Principal; I10 não altera a cor. Não se geram alertas de repetidora inexistente nem se mostram suas correntes/entradas nos detalhes. Dados antigos ou indisponíveis continuam deixando o sinal cinza. A recepção bruta continua preservando a mensagem completa; a configuração não inventa nem altera valores recebidos.
 
-`equipment.indication` na API contém `source=INPUTS_8_9` para Principal sem repetidora e Desvio; `source=OUTPUTS_1_2` para a regra anterior da Principal com repetidora; `source=SECONDARY_INPUT_10` e `blockers` para bloqueio por Desvio; ou `source=MIRROR_PRINCIPAL` e `referenceToken` para Repetidora. O bloqueio é calculado antes do espelhamento. `data.actuation` continua sendo a projeção das saídas recebidas; não é a indicação final de todos os papéis. Mudar o cadastro aplica a regra imediatamente, sem reescrever histórico ou horários de recebimento.
+`equipment.indication` na API contém `source=INPUTS_8_9` para Principal sem repetidora e Desvio; `source=OUTPUTS_1_2` para a regra anterior da Principal com repetidora; `source=SECONDARY_SIGNAL_RED` e `blockers` para prioridade de sinal vermelho de Desvio; ou `source=MIRROR_PRINCIPAL` e `referenceToken` para Repetidora. A prioridade é calculada antes do espelhamento. `data.actuation` continua sendo a projeção das saídas recebidas; não é a indicação final de todos os papéis. Mudar o cadastro aplica a regra imediatamente, sem reescrever histórico ou horários de recebimento.
 
 Os 30 sinaleiros disponíveis são derivados de `YARDS`/`SIGNALS` do mapa, pelo script `scripts/equipment-catalog.cjs`. Os pontos operacionais desta versão são pátios; a interface usa o rótulo Estação / pátio. O cadastro não modifica geometria.
 
@@ -71,7 +71,7 @@ Formato: **33 campos separados por `|`**; o último contém `código,timestamp`.
 | Output 1 | Comando principal: 1 azul, 0 vermelho, sujeito à prioridade da Output 2 |
 | Input 8 / 9 | Retorno vermelho / azul; define a cor nas placas sem repetidora |
 | Output 2 | Prioridade de vermelho: 1 força a Output 1 efetiva para 0; 0 mantém a Output 1 recebida |
-| Input 10 — posição 15 | Em placa Desvio, 1 bloqueia sua Principal em vermelho; 0 mantém a lógica normal |
+| Input 10 — posição 15 | Retorno secundário recebido, exibido para consulta; não bloqueia a Principal |
 | Input 11 — posição 16 | Retorno secundário recebido, sem acionamento adicional definido |
 | Input 12 / 13 | Auxiliares vermelho / azul da principal; não prevalecem sobre I8/I9 |
 | Input 14 / 15 | Retorno vermelho / azul da repetidora |
@@ -97,11 +97,13 @@ As medições analógicas são apresentadas como números, sem inventar escala, 
 | 0 | 1 | 0 | Vermelho |
 | 1 | 1 | 0 | Vermelho |
 
-Quando a Principal está configurada **com repetidora**, sua regra normal segue o **acionamento efetivo**: `Output 2 == 1 ? 0 : Output 1`. Com Output 2 em 0, usa-se a Output 1 do mesmo pacote, sem memorizar a condição anterior. I10 em 1 de um Desvio vinculado prevalece sobre essa regra. Vermelho mantém a rota correspondente branca; azul mantém as regras de continuidade azul existentes. A Repetidora vinculada espelha o resultado final da Principal; sua própria Output 2 não altera a referência.
+Quando a Principal está configurada **com repetidora**, sua regra normal segue o **acionamento efetivo**: `Output 2 == 1 ? 0 : Output 1`. Com Output 2 em 0, usa-se a Output 1 do mesmo pacote, sem memorizar a condição anterior. O sinal vermelho de um Desvio vinculado prevalece sobre essa regra; I10 não interfere. Vermelho mantém a rota correspondente branca; azul mantém as regras de continuidade azul existentes. A Repetidora vinculada espelha o resultado final da Principal; sua própria Output 2 não altera a referência.
 
 `outputs` preserva os dois bits originais recebidos. `actuation` informa `effectiveOutput1`, `forcedRed` e `aspect`. O `principal.requestedAspect` da API acompanha o acionamento efetivo. `principal.aspect` continua sendo o retorno independente de I8/I9, e `repeater.aspect` o de I14/I15: vermelho=1/azul=0 é vermelho, vermelho=0/azul=1 é azul e bits iguais são retorno indefinido. Os detalhes mostram acionamento e retornos em cartões separados; os alertas de retorno indefinido continuam disponíveis, sem substituir a regra de cor das saídas. Não se presume confirmação física pelo cálculo nem se publica comando para a placa.
 
 Após atualizar `protocol.py` e `service.py` em `/opt/cco-telemetry`, copiar também `refresh_projection.py`, executar `systemctl restart cco-telemetry` e então `runuser -u cco-telemetry -- python3 /opt/cco-telemetry/refresh_projection.py`. Esse procedimento recalcula somente os últimos estados já arquivados, em lotes transacionais de até 100 equipamentos, preservando mensagens brutas, vínculos e horários originais. Pode ser repetido e não injeta mensagens MQTT.
+
+A revisão de prioridade de cor de 16/12/2026 altera somente o cálculo da indicação: atualizar `protocol.py` e `service.py` e reiniciar `cco-telemetry`. Ela não altera o decodificador, portanto não exige migração, troca de vínculos ou execução de `refresh_projection.py`.
 
 Um dado só é considerado recente com recebimento e timestamp da placa dentro de **11 minutos** (dois ciclos de cinco minutos e margem), aceitando até um minuto de adiantamento do relógio. Falha de consulta ou dados antigos deixam o sinal vinculado cinza. Uma mensagem retida antiga recebida agora não aparece como estado atual. Datas são armazenadas em UTC e exibidas no horário do navegador.
 
@@ -165,4 +167,4 @@ Instalação em outra VPS preparada com banco/broker: instalar Nginx, Gunicorn e
 - HTTP externo real: 401 sem sessão, 403 para Visualização, Admin/Superadmin autorizados, revisão antiga 409 e local/token desconhecidos 400.
 - Cadastro e remoção persistidos na VPS, com auditoria e restauração dos vínculos iniciais após os testes.
 - Teste visual no desktop e celular: autenticação, tokens descobertos, escolha de pátio/sinaleiro, atualização do mapa e remoção do vínculo.
-- Testes de cadastro em banco temporário separado, sem alterar os vínculos operacionais; teste visual com respostas simuladas verifica Desvio, bloqueio por I10 e Repetidora em sinaleiro próprio.
+- Testes de cadastro em banco temporário separado, sem alterar os vínculos operacionais; teste visual verifica Desvio azul com I10 em 1 sem bloquear a Principal, prioridade de sinal vermelho e Repetidora em sinaleiro próprio.

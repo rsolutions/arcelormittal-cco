@@ -74,7 +74,7 @@ class ProtocolTests(unittest.TestCase):
                     self.assertEqual(data['outputs'], {'1': first, '2': second})
                     self.assertEqual(equipment_indication(data, True)['aspect'], 'AZUL' if first and not second else 'VERMELHO')
 
-    def test_secondary_input10_override_precedes_repeater_mirror(self):
+    def test_secondary_red_feedback_restricts_principal_independently_of_input10(self):
         data=decode(FRAME.encode())
         data['inputs'].update({'8':0,'9':1,'10':0})
         principal={'token':'FFFFFFFF','equipmentRole':'PRINCIPAL','yardId':'X','hasRepeater':False,'data':data}
@@ -83,15 +83,27 @@ class ProtocolTests(unittest.TestCase):
         repeater={'token':'BBBBBBBB','equipmentRole':'REPETIDORA','yardId':'X','hasRepeater':False,'repeaterForToken':'FFFFFFFF','data':None}
         states=resolve_indications([repeater,secondary,principal])
         self.assertEqual(states['AAAAAAAA']['aspect'],'AZUL')
-        self.assertEqual(states['FFFFFFFF']['aspect'],'VERMELHO')
-        self.assertEqual(states['BBBBBBBB']['aspect'],'VERMELHO')
+        self.assertEqual(states['FFFFFFFF']['aspect'],'AZUL')
+        self.assertEqual(states['BBBBBBBB']['aspect'],'AZUL')
         self.assertEqual(states['BBBBBBBB']['source'],'MIRROR_PRINCIPAL')
-        secondary['data']['inputs']['10']=0
+        for input10 in (0,1):
+            secondary['data']['inputs'].update({'8':1,'9':0,'10':input10})
+            states=resolve_indications([principal,secondary,repeater])
+            self.assertEqual(states['FFFFFFFF']['aspect'],'VERMELHO')
+            self.assertEqual(states['BBBBBBBB']['aspect'],'VERMELHO')
+            self.assertEqual(states['FFFFFFFF']['source'],'SECONDARY_SIGNAL_RED')
+        secondary['online']=False
         states=resolve_indications([principal,secondary,repeater])
         self.assertEqual(states['FFFFFFFF']['aspect'],'AZUL')
         self.assertEqual(states['BBBBBBBB']['aspect'],'AZUL')
+        secondary['online']=True
         secondary['yardId']='Y';secondary['data']['inputs']['10']=1
         self.assertEqual(resolve_indications([principal,secondary])['FFFFFFFF']['aspect'],'AZUL')
+        secondary['yardId']='X';secondary['data']['inputs'].update({'8':0,'9':1})
+        principal['hasRepeater']=True;principal['data']['outputs']={'1':1,'2':0}
+        self.assertEqual(resolve_indications([principal,secondary])['FFFFFFFF']['aspect'],'AZUL')
+        principal['data']['outputs']['2']=1
+        self.assertEqual(resolve_indications([principal,secondary])['FFFFFFFF']['aspect'],'VERMELHO')
 
     def test_secondary_fields_14_to_16_are_output2_input10_input11(self):
         fields=FRAME.split('|');fields[13:16]=['0','1','0']
