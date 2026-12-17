@@ -338,7 +338,7 @@ export function EquipmentIdentificationDialog({
                   </label>
                   <p className="text-[11px] text-muted-foreground">
                     {linkedRepeater
-                      ? `Placa repetidora vinculada: ${linkedRepeater.token}. Remova o vínculo para desmarcar.`
+                      ? `Placa repetidora vinculada: ${linkedRepeater.token}. A Principal segue I8/I9 e a Repetidora espelha seu estado final. Sinal vermelho de um Desvio vinculado tem prioridade.`
                       : hasRepeater
                         ? "Com repetidora: segue as Saídas 1 e 2. Sinal vermelho de um Desvio vinculado tem prioridade."
                         : "Sem repetidora: segue I8/I9. Sinal vermelho de um Desvio vinculado tem prioridade."}

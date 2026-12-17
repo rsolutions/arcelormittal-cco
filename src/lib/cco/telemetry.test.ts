@@ -255,7 +255,12 @@ test("a linked repeater never overwrites principal map data and still generates 
 });
 
 test("Tropoi 1E repeats the complete signal state of Principal 2E across all views", () => {
-  const principal: Equipment = { ...device, yardId: "PAT-TRO", signalLabel: "2E" };
+  const principal: Equipment = {
+    ...device,
+    yardId: "PAT-TRO",
+    signalLabel: "2E",
+    data: { ...data, outputs: { "1": 0, "2": 0 } },
+  };
   const repeater: Equipment = {
     ...device,
     token: "CCCCCCCC",
@@ -277,11 +282,14 @@ test("Tropoi 1E repeats the complete signal state of Principal 2E across all vie
   };
   const cases: [Equipment, string, string][] = [
     [principal, "AZUL", "ONLINE"],
-    [{ ...principal, data: { ...data, outputs: { "1": 1, "2": 1 } } }, "VERMELHO", "ONLINE"],
+    [
+      { ...principal, data: { ...data, inputs: { ...data.inputs, "8": 1, "9": 0 } } },
+      "VERMELHO",
+      "ONLINE",
+    ],
     [
       {
         ...principal,
-        hasRepeater: false,
         data: { ...data, inputs: { ...data.inputs, "8": 0, "9": 0 } },
       },
       "VERMELHO",
@@ -314,6 +322,53 @@ test("Tropoi 1E repeats the complete signal state of Principal 2E across all vie
     equipmentOnline(repeater, { ...snapshot, devices: [repeater, principal] }, now),
     false,
   );
+});
+
+test("a separately linked Repetidora keeps its Principal on the same I8/I9 rule as Yila", () => {
+  const repeater: Equipment = {
+    ...device,
+    token: "CCCCCCCC",
+    equipmentRole: "REPETIDORA",
+    signalLabel: "2E",
+    repeaterForToken: device.token,
+    online: false,
+    data: null,
+  };
+  for (const [red, blue, aspect] of [
+    [0, 1, "AZUL"],
+    [1, 0, "VERMELHO"],
+    [0, 0, "INDEFINIDO"],
+    [1, 1, "INDEFINIDO"],
+  ] as const) {
+    for (const first of [0, 1] as const)
+      for (const second of [0, 1] as const) {
+        const principal: Equipment = {
+          ...device,
+          hasRepeater: true,
+          data: {
+            ...data,
+            inputs: { ...data.inputs, "8": red, "9": blue },
+            outputs: { "1": first, "2": second },
+          },
+        };
+        const yila = equipmentIndication({ ...principal, hasRepeater: false });
+        const indications = equipmentIndications([repeater, principal]);
+        assert.deepEqual(indications.get(principal.token), yila);
+        assert.equal(indications.get(repeater.token)?.aspect, aspect);
+        assert.equal(indications.get(repeater.token)?.source, "MIRROR_PRINCIPAL");
+        const result = applyTelemetry(state, { ...snapshot, devices: [principal, repeater] }, now);
+        for (const signal of result.signals) {
+          assert.equal(signal.aspect, aspect === "AZUL" ? "AZUL" : "VERMELHO");
+          assert.equal(signal.status, aspect === "INDEFINIDO" ? "FALHA" : "ONLINE");
+        }
+        // A reference to a different yard must not change the integrated-output rule.
+        const foreign = { ...repeater, yardId: "OTHER" };
+        assert.deepEqual(
+          equipmentIndications([foreign, principal]).get(principal.token),
+          equipmentIndication(principal),
+        );
+      }
+  }
 });
 
 test("Desvio always uses its own I8/I9 regardless of output values or repeater flag", () => {
@@ -430,18 +485,18 @@ test("a red Desvio restricts its principal and repeater by I8/I9, independently 
     result.signals.map((s) => s.aspect),
     ["AZUL", "AZUL", "AZUL"],
   );
-  const priorityRed = {
+  const conflictingOutputs = {
     ...withRepeater,
     data: { ...data, outputs: { "1": 1 as const, "2": 1 as const } },
   };
   result = applyTelemetry(
     source,
-    { ...snapshot, devices: [repeater, secondary, priorityRed] },
+    { ...snapshot, devices: [repeater, secondary, conflictingOutputs] },
     now,
   );
   assert.deepEqual(
     result.signals.map((s) => s.aspect),
-    ["VERMELHO", "AZUL", "VERMELHO"],
+    ["AZUL", "AZUL", "AZUL"],
   );
   const undefinedSecondary = {
     ...secondary,

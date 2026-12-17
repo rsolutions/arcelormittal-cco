@@ -61,7 +61,12 @@ def equipment_indication(data, has_repeater, role='PRINCIPAL'):
 def resolve_indications(devices):
     """A connected red siding signal restricts its principal; I10 is diagnostic only."""
     principals = {d['token']: d for d in devices if d['equipmentRole'] == 'PRINCIPAL'}
-    result = {d['token']: equipment_indication(d.get('data'), d['hasRepeater'], d['equipmentRole'])
+    # A separately registered Repetidora does not enable the legacy integrated-output rule.
+    feedback_principals = {d['repeaterForToken'] for d in devices if d['equipmentRole'] == 'REPETIDORA'
+                           and d.get('repeaterForToken') in principals
+                           and principals[d['repeaterForToken']].get('yardId') == d.get('yardId')}
+    result = {d['token']: equipment_indication(d.get('data'),
+              d['hasRepeater'] and d['token'] not in feedback_principals, d['equipmentRole'])
               for d in devices if d['equipmentRole'] != 'REPETIDORA'}
     for token, principal in principals.items():
         blockers = [d['token'] for d in devices if d['equipmentRole'] == 'DESVIO'

@@ -112,6 +112,26 @@ class ProtocolTests(unittest.TestCase):
         self.assertEqual(data['inputs']['10'],1)
         self.assertEqual(data['inputs']['11'],0)
 
+    def test_linked_separate_repeater_uses_yila_feedback_rule_for_principal(self):
+        principal={'token':'FFFFFFFF','equipmentRole':'PRINCIPAL','yardId':'PAT-TRO',
+                   'hasRepeater':True,'data':decode(FRAME.encode())}
+        repeater={'token':'CCCCCCCC','equipmentRole':'REPETIDORA','yardId':'PAT-TRO',
+                  'hasRepeater':False,'repeaterForToken':'FFFFFFFF','online':False,'data':None}
+        for red,blue,aspect in [(0,1,'AZUL'),(1,0,'VERMELHO'),(0,0,'INDEFINIDO'),(1,1,'INDEFINIDO')]:
+            for first in (0,1):
+                for second in (0,1):
+                    with self.subTest(red=red,blue=blue,output1=first,output2=second):
+                        principal['data']['inputs'].update({'8':red,'9':blue})
+                        principal['data']['outputs']={'1':first,'2':second}
+                        result=resolve_indications([repeater,principal])
+                        self.assertEqual(result['FFFFFFFF'],equipment_indication(principal['data'],False))
+                        self.assertEqual(result['CCCCCCCC']['aspect'],aspect)
+                        self.assertEqual(result['CCCCCCCC']['source'],'MIRROR_PRINCIPAL')
+                        self.assertEqual(result['CCCCCCCC']['referenceToken'],'FFFFFFFF')
+                        foreign={**repeater,'yardId':'OTHER'}
+                        self.assertEqual(resolve_indications([foreign,principal])['FFFFFFFF'],
+                                         equipment_indication(principal['data'],True))
+
 
 if __name__ == '__main__':
     unittest.main()

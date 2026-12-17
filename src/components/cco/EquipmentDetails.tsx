@@ -151,11 +151,15 @@ export function EquipmentDetails({ device }: { device: Equipment }) {
                   aspect="VERMELHO"
                   description={`Sinal vermelho no(s) Desvio(s): ${indication.blockers?.join(", ")}. O I10 não define este bloqueio.`}
                 />
-              ) : !device.hasRepeater || device.equipmentRole === "DESVIO" ? (
+              ) : indication?.source === "INPUTS_8_9" ? (
                 <Indication
                   name={`${label} · I8 / I9${online ? "" : " · último retorno"}`}
                   aspect={indication?.aspect ?? "INDEFINIDO"}
-                  description="Cor definida apenas por I8 (vermelho) e I9 (azul). As saídas são desconsideradas."
+                  description={
+                    linkedRepeater
+                      ? "Cor definida por I8 (vermelho) e I9 (azul). A Repetidora vinculada espelha este sinal; as saídas não definem sua cor."
+                      : "Cor definida apenas por I8 (vermelho) e I9 (azul). As saídas são desconsideradas."
+                  }
                 />
               ) : (
                 <>
@@ -210,7 +214,11 @@ export function EquipmentDetails({ device }: { device: Equipment }) {
                 <>
                   <Value label="Saída 1 · valor recebido" value={data.outputs["1"]} />
                   <Value
-                    label="Saída 1 · estado efetivo calculado"
+                    label={
+                      linkedRepeater
+                        ? "Saída 1 · cálculo diagnóstico"
+                        : "Saída 1 · estado efetivo calculado"
+                    }
                     value={actuation.effectiveOutput1}
                   />
                 </>
@@ -235,7 +243,14 @@ export function EquipmentDetails({ device }: { device: Equipment }) {
               ) : null}
               {device.hasRepeater ? (
                 <>
-                  <Value label="Saída 2 · prioridade de vermelho" value={data.outputs["2"]} />
+                  <Value
+                    label={
+                      linkedRepeater
+                        ? "Saída 2 · valor recebido (sem efeito na cor)"
+                        : "Saída 2 · prioridade de vermelho"
+                    }
+                    value={data.outputs["2"]}
+                  />
                   <Value label="I12 · auxiliar vermelho principal" value={data.inputs["12"]} />
                   <Value label="I13 · auxiliar azul principal" value={data.inputs["13"]} />
                   <Value label="I14 · vermelho repetidora" value={data.inputs["14"]} />

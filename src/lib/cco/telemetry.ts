@@ -149,9 +149,29 @@ export function equipmentIndications(
   isOnline: (device: Equipment) => boolean = (device) => device.online,
 ) {
   const result = new Map<string, ResolvedIndication | null>();
+  // A separate linked Repetidora mirrors feedback; it is not an integrated output channel.
+  const feedbackPrincipals = new Set(
+    devices
+      .filter((device) => device.equipmentRole === "REPETIDORA")
+      .flatMap((repeater) =>
+        devices
+          .filter(
+            (principal) =>
+              principal.equipmentRole === "PRINCIPAL" &&
+              principal.token === repeater.repeaterForToken &&
+              principal.yardId === repeater.yardId,
+          )
+          .map((principal) => principal.token),
+      ),
+  );
   for (const device of devices)
     if (device.equipmentRole !== "REPETIDORA")
-      result.set(device.token, equipmentIndication(device));
+      result.set(
+        device.token,
+        equipmentIndication(
+          feedbackPrincipals.has(device.token) ? { ...device, hasRepeater: false } : device,
+        ),
+      );
   for (const principal of devices.filter((device) => device.equipmentRole === "PRINCIPAL")) {
     const blockers = devices
       .filter(
