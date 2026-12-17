@@ -10,10 +10,11 @@ import {
 } from "@/components/ui/dialog";
 import { useTelemetry } from "@/hooks/useTelemetry";
 import { useAuth } from "@/hooks/useAuth";
-import { equipmentOnline } from "@/lib/cco/telemetry";
+import { equipmentIndications, equipmentOnline, equipmentSignalState } from "@/lib/cco/telemetry";
 import { telemetryService } from "@/services/telemetryService";
 import type { SelectedObject, Signal } from "@/lib/cco/types";
 import { EquipmentIdentificationDialog } from "./EquipmentIdentificationDialog";
+import { aspectColor } from "./map/palette";
 
 export function EquipmentDialog({
   signals,
@@ -27,6 +28,7 @@ export function EquipmentDialog({
   const [open, setOpen] = useState(false);
   const devices = snapshot.devices;
   const online = devices.filter((device) => equipmentOnline(device, snapshot)).length;
+  const indications = equipmentIndications(devices, (device) => equipmentOnline(device, snapshot));
   return (
     <>
       <Dialog open={open} onOpenChange={setOpen}>
@@ -80,6 +82,7 @@ export function EquipmentDialog({
               </p>
             ) : null}
             {devices.map((device) => {
+              const display = equipmentSignalState(device, snapshot, Date.now(), indications);
               const signal = signals.find(
                 (s) => s.yardId === device.yardId && s.label === device.signalLabel,
               );
@@ -100,13 +103,26 @@ export function EquipmentDialog({
                     <span className="font-mono text-lg font-bold tracking-widest text-primary">
                       {device.token}
                     </span>
-                    <span className="font-mono text-[9px] text-muted-foreground">
-                      {equipmentOnline(device, snapshot)
-                        ? "EM COMUNICAÇÃO"
-                        : "SEM ATUALIZAÇÃO RECENTE"}
+                    <span
+                      className="font-mono text-[9px]"
+                      style={{ color: aspectColor[display.aspect] }}
+                    >
+                      {display.aspect} · {display.status}
                     </span>
                   </div>
                   <p className="mt-1 text-sm">{device.name}</p>
+                  {device.equipmentRole === "REPETIDORA" ? (
+                    <p className="mt-1 text-xs text-muted-foreground">
+                      Espelho da Principal {display.reference?.signalLabel ?? "indisponível"} ·{" "}
+                      {device.repeaterForToken}
+                    </p>
+                  ) : null}
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    Comunicação da placa:{" "}
+                    {equipmentOnline(device, snapshot)
+                      ? "Em comunicação"
+                      : "Sem atualização recente"}
+                  </p>
                   <p className="mt-2 text-xs text-muted-foreground">
                     LoRa {device.data?.loraAddress ?? "—"} ·{" "}
                     {device.receivedAt

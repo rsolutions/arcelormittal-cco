@@ -4,6 +4,7 @@ import {
   applyTelemetry,
   boardSchema,
   equipmentOnline,
+  equipmentSignalState,
   equipmentIndication,
   equipmentIndications,
   signalActuation,
@@ -251,6 +252,68 @@ test("a linked repeater never overwrites principal map data and still generates 
   assert.equal(result.signals[1]?.status, "ONLINE");
   assert.ok(result.alarms.some((alarm) => alarm.id === "MQTT-AAAAAAAA-SEM_TELEMETRIA"));
   assert.ok(!result.alarms.some((alarm) => alarm.type === "REPETIDORA_INDEFINIDA"));
+});
+
+test("Tropoi 1E repeats the complete signal state of Principal 2E across all views", () => {
+  const principal: Equipment = { ...device, yardId: "PAT-TRO", signalLabel: "2E" };
+  const repeater: Equipment = {
+    ...device,
+    token: "CCCCCCCC",
+    yardId: "PAT-TRO",
+    signalLabel: "1E",
+    equipmentRole: "REPETIDORA",
+    repeaterForToken: principal.token,
+    hasRepeater: false,
+    online: false,
+    receivedAt: new Date(now - 86400000).toISOString(),
+    data: { ...data, token: "CCCCCCCC", inputs: { ...data.inputs, "8": 1, "9": 0 } },
+  };
+  const source = {
+    ...state,
+    signals: [
+      { ...main, id: "TRO-1E", yardId: "PAT-TRO", label: "1E" },
+      { ...main, id: "TRO-2E", yardId: "PAT-TRO", label: "2E" },
+    ],
+  };
+  const cases: [Equipment, string, string][] = [
+    [principal, "AZUL", "ONLINE"],
+    [{ ...principal, data: { ...data, outputs: { "1": 1, "2": 1 } } }, "VERMELHO", "ONLINE"],
+    [
+      {
+        ...principal,
+        hasRepeater: false,
+        data: { ...data, inputs: { ...data.inputs, "8": 0, "9": 0 } },
+      },
+      "VERMELHO",
+      "FALHA",
+    ],
+    [{ ...principal, online: false }, "CINZA", "OFFLINE"],
+    [{ ...principal, receivedAt: new Date(now - 661000).toISOString() }, "CINZA", "OFFLINE"],
+    [{ ...principal, data: null }, "CINZA", "OFFLINE"],
+  ];
+  for (const [parent, aspect, status] of cases) {
+    const current = { ...snapshot, devices: [repeater, parent] };
+    const parentDisplay = equipmentSignalState(parent, current, now);
+    const childDisplay = equipmentSignalState(repeater, current, now);
+    assert.equal(childDisplay.reference?.token, principal.token);
+    assert.equal(childDisplay.aspect, aspect);
+    assert.equal(childDisplay.status, status);
+    assert.equal(childDisplay.online, parentDisplay.online);
+    assert.equal(childDisplay.lastUpdate, parentDisplay.lastUpdate);
+    const result = applyTelemetry(source, current, now);
+    for (const signal of result.signals) {
+      assert.equal(signal.aspect, aspect);
+      assert.equal(signal.status, status);
+      assert.equal(signal.lastUpdate, parentDisplay.lastUpdate);
+    }
+  }
+  const unavailable = equipmentSignalState(repeater, { ...snapshot, devices: [repeater] }, now);
+  assert.equal(unavailable.aspect, "CINZA");
+  assert.equal(unavailable.status, "OFFLINE");
+  assert.equal(
+    equipmentOnline(repeater, { ...snapshot, devices: [repeater, principal] }, now),
+    false,
+  );
 });
 
 test("Desvio always uses its own I8/I9 regardless of output values or repeater flag", () => {

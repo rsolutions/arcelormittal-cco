@@ -1,5 +1,5 @@
 import type { Equipment } from "@/lib/cco/telemetry";
-import { equipmentIndications, equipmentOnline, signalActuation } from "@/lib/cco/telemetry";
+import { equipmentOnline, equipmentSignalState, signalActuation } from "@/lib/cco/telemetry";
 import { useTelemetry } from "@/hooks/useTelemetry";
 
 const number = (value: number | undefined) =>
@@ -50,16 +50,8 @@ export function EquipmentDetails({ device }: { device: Equipment }) {
   const online = equipmentOnline(device, snapshot);
   const data = device.data;
   const actuation = data ? signalActuation(data.outputs) : null;
-  const indication = equipmentIndications(snapshot.devices, (other) =>
-    equipmentOnline(other, snapshot),
-  ).get(device.token);
-  const reference = snapshot.devices.find(
-    (other) =>
-      other.equipmentRole === "PRINCIPAL" &&
-      other.token === device.repeaterForToken &&
-      other.yardId === device.yardId,
-  );
-  const mirroredOnline = !!reference && equipmentOnline(reference, snapshot);
+  const display = equipmentSignalState(device, snapshot);
+  const { indication } = display;
   const linkedRepeaters =
     device.equipmentRole === "PRINCIPAL"
       ? snapshot.devices.filter(
@@ -84,13 +76,15 @@ export function EquipmentDetails({ device }: { device: Equipment }) {
           {`Controladora · ${label}`}
         </h3>
         <span
-          className={`rounded border px-2 py-1 font-mono text-[9px] ${online ? "border-primary text-primary" : "border-border text-muted-foreground"}`}
+          className={`rounded border px-2 py-1 font-mono text-[9px] ${display.online ? "border-primary text-primary" : "border-border text-muted-foreground"}`}
         >
-          {online
-            ? "EM COMUNICAÇÃO"
-            : snapshot.status === "DISCONNECTED"
-              ? "LEITURA NÃO CONECTADA"
-              : "SEM ATUALIZAÇÃO RECENTE"}
+          {device.equipmentRole === "REPETIDORA"
+            ? `${display.status} · ESPELHO DA PRINCIPAL`
+            : online
+              ? "EM COMUNICAÇÃO"
+              : snapshot.status === "DISCONNECTED"
+                ? "LEITURA NÃO CONECTADA"
+                : "SEM ATUALIZAÇÃO RECENTE"}
         </span>
       </div>
       <div className="rounded border border-border bg-surface-2 p-3">
@@ -113,6 +107,22 @@ export function EquipmentDetails({ device }: { device: Equipment }) {
         />
         <Value label="Recebido no servidor" value={date(device.receivedAt)} />
         <Value label="Data informada pela placa" value={date(data?.deviceTime ?? null)} />
+        {device.equipmentRole === "REPETIDORA" ? (
+          <>
+            <Value
+              label="Comunicação da placa"
+              value={online ? "Em comunicação" : "Sem atualização recente"}
+            />
+            <Value
+              label="Sinal espelhado"
+              value={
+                display.reference
+                  ? `${display.reference.signalLabel} · ${display.reference.token}`
+                  : "Principal indisponível"
+              }
+            />
+          </>
+        ) : null}
       </div>
       {!online && data ? (
         <p
@@ -127,7 +137,7 @@ export function EquipmentDetails({ device }: { device: Equipment }) {
       {device.equipmentRole === "REPETIDORA" ? (
         <Indication
           name="Repetidora · espelho da Principal"
-          aspect={mirroredOnline ? (indication?.aspect ?? "INDEFINIDO") : "CINZA"}
+          aspect={display.aspect}
           description={`Referência: ${device.repeaterForToken ?? "não vinculada"}. As entradas e saídas locais não definem a cor.`}
         />
       ) : null}

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { Alarm, CcoState } from "./types";
+import type { Alarm, CcoState, DeviceStatus, SignalAspect } from "./types";
 
 const bit = z.union([z.literal(0), z.literal(1)]);
 const aspect = z.enum(["AZUL", "VERMELHO", "INDEFINIDO"]);
@@ -205,6 +205,46 @@ export function equipmentOnline(device: Equipment, snapshot: TelemetrySnapshot, 
   );
 }
 
+/** All signal views use the Principal's final state for a linked Repetidora. */
+export function equipmentSignalState(
+  device: Equipment,
+  snapshot: TelemetrySnapshot,
+  now = Date.now(),
+  indications = equipmentIndications(snapshot.devices, (other) =>
+    equipmentOnline(other, snapshot, now),
+  ),
+) {
+  const reference =
+    device.equipmentRole === "REPETIDORA"
+      ? snapshot.devices.find(
+          (other) =>
+            other.equipmentRole === "PRINCIPAL" &&
+            other.token === device.repeaterForToken &&
+            other.yardId === device.yardId,
+        )
+      : device;
+  const online = !!reference && equipmentOnline(reference, snapshot, now);
+  const indication = indications.get(device.token);
+  const aspect: SignalAspect = !online
+    ? "CINZA"
+    : indication?.aspect === "AZUL"
+      ? "AZUL"
+      : "VERMELHO";
+  const status: DeviceStatus = !online
+    ? "OFFLINE"
+    : indication?.aspect === "INDEFINIDO"
+      ? "FALHA"
+      : "ONLINE";
+  return {
+    reference,
+    online,
+    indication,
+    aspect,
+    status,
+    lastUpdate: reference?.receivedAt ? Date.parse(reference.receivedAt) : 0,
+  };
+}
+
 /** Principal equipment controls the map; a linked repeater cannot overwrite it. */
 export function applyTelemetry(
   state: CcoState,
@@ -220,31 +260,14 @@ export function applyTelemetry(
       (d) => d.yardId === signal.yardId && d.signalLabel === signal.label,
     );
     if (!device) return signal;
-    const reference =
-      device.equipmentRole === "REPETIDORA"
-        ? devices.find(
-            (item) =>
-              item.equipmentRole === "PRINCIPAL" &&
-              item.token === device.repeaterForToken &&
-              item.yardId === device.yardId,
-          )
-        : device;
-    const online = !!reference && equipmentOnline(reference, snapshot, now);
-    const indication = indications.get(device.token);
+    const display = equipmentSignalState(device, snapshot, now, indications);
+    const { online, indication } = display;
     return {
       ...signal,
       telemetry: device,
-      aspect: !online
-        ? ("CINZA" as const)
-        : indication?.aspect === "AZUL"
-          ? ("AZUL" as const)
-          : ("VERMELHO" as const),
-      status: !online
-        ? ("OFFLINE" as const)
-        : indication?.aspect === "INDEFINIDO"
-          ? ("FALHA" as const)
-          : ("ONLINE" as const),
-      lastUpdate: reference?.receivedAt ? Date.parse(reference.receivedAt) : 0,
+      aspect: display.aspect,
+      status: display.status,
+      lastUpdate: display.lastUpdate,
       lastEvent: !online
         ? "Sem telemetria recente"
         : indication?.source === "MIRROR_PRINCIPAL"
